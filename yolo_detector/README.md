@@ -21,6 +21,8 @@ Uses a separate environment from the vision agent: `mediapipe` installs a confli
 
 **Fall signal to the UI:** `/events` is a Server-Sent Events stream that sends `event: fall` once per confirmed fall (after `--alert-frames` consecutive frames) and `event: clear` when nobody is down any more. The UI subscribes through its nginx (`/detector/events`) and opens a MEDIUM alert "ULSIT Student has fallen in Hackathon Room" (see `ui/src/data/detector.ts`). While that alert is open, repeated falls don't add more; after it is resolved, the next fall raises a new one. Try it by hand: `curl -N http://localhost:8080/detector/events`.
 
+**Phone alert if nobody responds:** when a camera fall is not answered in the UI ("Отивам" or closing the alert) within 20 s, the detector sends an urgent push through the `ntfy` container. Hiding the popup ("Скрий") doesn't count as a response, and if no UI is open at all the phone is alerted too. Setup on the phone (same Wi-Fi): install the **ntfy** app, add a subscription with topic `opora-falls` and server `http://<PC-IP>:8090`. For a loud alarm, open the app's notification settings for the *Urgent* priority and pick an alarm sound / allow it to override Do Not Disturb. Set `UI_URL=http://<PC-IP>:8080` in `.env` to open the UI when the notification is tapped. Change the delay with `--escalate-after` in the compose file.
+
 Outside Docker, `webcam.py --headless --http-port 8081` serves the same, and `npm run dev` in `ui/` proxies `/detector` to it.
 
 ### Phone as the camera

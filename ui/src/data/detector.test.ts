@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeEventSource } from '../test/fakeEventSource';
-import { DETECTOR_EVENTS_URL, RETRY_MS, subscribeToDetector } from './detector';
+import { DETECTOR_EVENTS_URL, RETRY_MS, ackDetectorIncident, subscribeToDetector } from './detector';
 
 describe('detector link', () => {
   afterEach(() => {
@@ -17,10 +17,10 @@ describe('detector link', () => {
     const [es] = FakeEventSource.instances;
     expect(es.url).toBe(DETECTOR_EVENTS_URL);
     expect(DETECTOR_EVENTS_URL).toBe('/detector/events');
-    es.emit('fall');
-    es.emit('clear');
-    es.emit('fall');
-    expect(onFall).toHaveBeenCalledTimes(2);
+    es.emit('fall', { type: 'fall', id: '1795-1' });
+    es.emit('clear', { type: 'clear', id: '1795-2' });
+    es.emit('fall', {});
+    expect(onFall.mock.calls).toEqual([['1795-1'], [undefined]]);
 
     stop();
     expect(es.closed).toBe(true);
@@ -52,6 +52,18 @@ describe('detector link', () => {
     stop();
     vi.advanceTimersByTime(RETRY_MS * 2);
     expect(FakeEventSource.instances).toHaveLength(2);
+  });
+
+  it('ackDetectorIncident POSTs the incident and swallows network errors', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('detector down'));
+    vi.stubGlobal('fetch', fetchMock);
+    ackDetectorIncident('1795-1');
+    expect(fetchMock).toHaveBeenCalledWith('/detector/ack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"incident":"1795-1"}',
+    });
+    await Promise.resolve(); // rejection handled, no unhandled error
   });
 
   it('is a no-op where EventSource does not exist', () => {

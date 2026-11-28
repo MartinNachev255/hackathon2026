@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { demoNow } from '../lib/time';
-import { DETECTOR_FALL_TITLE, DETECTOR_LOCATION_ID, subscribeToDetector } from './detector';
+import { DETECTOR_FALL_TITLE, DETECTOR_LOCATION_ID, ackDetectorIncident, subscribeToDetector } from './detector';
 import * as mock from './mock';
 import { HISTORY_LEN, SAMPLE_MS, nextSample, seedHistory } from './simulator';
 import type { Alert, Outcome, Resident, VitalsSample } from './types';
@@ -27,7 +27,7 @@ export type Action =
   | { type: 'resolve'; id: string; outcome: Outcome }
   | { type: 'cameraFall'; locationId: string; title?: string }
   /** The real camera (YOLO fall detector) confirmed a fall. */
-  | { type: 'detectorFall' }
+  | { type: 'detectorFall'; incident?: string }
   | { type: 'bandImpact'; residentId: string }
   | { type: 'combinedFall'; residentId: string }
   | { type: 'togglePrivacy' }
@@ -145,8 +145,24 @@ export function reducer(s: State, action: Action): State {
       };
     }
 
-    case 'detectorFall':
-      return reducer(s, { type: 'cameraFall', locationId: DETECTOR_LOCATION_ID, title: DETECTOR_FALL_TITLE });
+    case 'detectorFall': {
+      const incidents = action.incident ? [action.incident] : [];
+      const existing = openAlertAt(s, DETECTOR_LOCATION_ID);
+      if (existing) {
+        // Same room still has an alert: one card, but every incident gets reported when answered.
+        if (!incidents.length) return s;
+        return {
+          ...s,
+          alerts: updateAlert(s, existing.id, (a) => ({
+            ...a,
+            detectorIncidents: [...(a.detectorIncidents ?? []), ...incidents],
+          })),
+        };
+      }
+      const next = reducer(s, { type: 'cameraFall', locationId: DETECTOR_LOCATION_ID, title: DETECTOR_FALL_TITLE });
+      const [created, ...rest] = next.alerts;
+      return { ...next, alerts: [{ ...created, detectorIncidents: incidents }, ...rest] };
+    }
 
     case 'bandImpact': {
       const r = s.residents[action.residentId];
@@ -307,7 +323,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Fall signals from the camera container.
-  useEffect(() => subscribeToDetector(() => dispatch({ type: 'detectorFall' })), []);
+  useEffect(() => subscribeToDetector((incident) => dispatch({ type: 'detectorFall', incident })), []);
+
+  // Once a detector alert is answered ("Отивам" or closed), tell the detector, which then skips
+  // the phone alert it sends after 20 s without a response.
+  const reported = useRef(new Set<string>());
+  useEffect(() => {
+    for (const a of state.alerts) {
+      if (a.state === 'open') continue;
+      for (const incident of a.detectorIncidents ?? []) {
+        if (reported.current.has(incident)) continue;
+        reported.current.add(incident);
+        ackDetectorIncident(incident);
+      }
+    }
+  }, [state.alerts]);
 
   const store = useMemo<Store>(
     () => ({

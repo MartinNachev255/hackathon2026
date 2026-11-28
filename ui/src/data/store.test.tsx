@@ -225,6 +225,16 @@ describe('store reducer & state invariants', () => {
     expect(reducer(s2, { type: 'detectorFall' }).alerts[0].id).not.toBe(a.id);
   });
 
+  it('detectorFall remembers every incident behind the open alert', () => {
+    const s1 = reducer(init(), { type: 'detectorFall', incident: 'b-1' });
+    expect(s1.alerts[0].detectorIncidents).toEqual(['b-1']);
+
+    // New fall while the card is still up: same card, incident added
+    const s2 = reducer(s1, { type: 'detectorFall', incident: 'b-3' });
+    expect(s2.alerts).toHaveLength(s1.alerts.length);
+    expect(s2.alerts[0].detectorIncidents).toEqual(['b-1', 'b-3']);
+  });
+
   it('togglePrivacy and toggleChime flip booleans', () => {
     const s0 = init();
     const s1 = reducer(s0, { type: 'togglePrivacy' });

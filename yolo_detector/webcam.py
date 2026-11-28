@@ -12,6 +12,7 @@ import argparse
 import json
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -99,6 +100,57 @@ img{max-width:100vw;max-height:100vh}</style></head>
 
 SSE_KEEPALIVE_S = 15
 SSE_HISTORY = 50
+DEFAULT_ALERT_TEXT = "ULSIT Student has fallen in Hackathon Room"
+
+
+def send_ntfy(url, title, message, click=None):
+    """Urgent push to phones subscribed to an ntfy topic (https://ntfy.sh, self-hosted here)."""
+    req = urllib.request.Request(url, data=message.encode(), method="POST", headers={
+        "Title": title, "Priority": "urgent", "Tags": "rotating_light",
+    })
+    if click:
+        req.add_header("Click", click)
+    with urllib.request.urlopen(req, timeout=5):
+        pass
+
+
+class Escalator:
+    """Sends a phone alert when a fall is not acknowledged in the UI within `after_s` seconds.
+    Fail-safe: if no UI is open, nobody can acknowledge, so the phone is alerted."""
+
+    def __init__(self, ntfy_url, after_s, message, click_url=None):
+        self.ntfy_url, self.after_s, self.message, self.click_url = ntfy_url, after_s, message, click_url
+        self.timers = {}
+        self.lock = threading.Lock()
+
+    def start(self, incident):
+        if not self.ntfy_url:
+            return
+        timer = threading.Timer(self.after_s, self._fire, args=(incident,))
+        timer.daemon = True
+        with self.lock:
+            self.timers[incident] = timer
+        timer.start()
+
+    def ack(self, incident):
+        """Someone responded in the UI. Returns True if a pending phone alert was cancelled."""
+        with self.lock:
+            timer = self.timers.pop(incident, None)
+        if timer:
+            timer.cancel()
+            print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Responded in the UI, no phone alert ({incident})", flush=True)
+        return timer is not None
+
+    def _fire(self, incident):
+        with self.lock:
+            if self.timers.pop(incident, None) is None:
+                return  # acknowledged just in time
+        text = f"{self.message}. No response in the UI for {self.after_s:g} s."
+        try:
+            send_ntfy(self.ntfy_url, "Fall - no response", text, self.click_url)
+            print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} No response in {self.after_s:g} s, phone alert sent ({incident})", flush=True)
+        except Exception as e:  # never let a notification problem stop detection
+            print(f"Phone alert failed: {e}", flush=True)
 
 
 class DetectorServer:
@@ -106,10 +158,14 @@ class DetectorServer:
     - /        page with the live view
     - /video   annotated MJPEG stream (usable directly in an <img> tag); frames are only
                drawn and encoded while someone is watching
-    - /events  Server-Sent Events: `fall` when a fall is confirmed, `clear` when it ends
+    - /events  Server-Sent Events: `fall` when a fall is confirmed, `clear` when it ends;
+               each event carries a unique `id` (stable across detector restarts)
+    - POST /ack {"incident": id}  someone responded to that fall in the UI
     """
 
-    def __init__(self, port):
+    def __init__(self, port, on_ack=None):
+        self.on_ack = on_ack or (lambda incident: False)
+        self.boot = int(time.time() * 1000)
         self.jpeg, self.seq, self.viewers = None, 0, 0
         self.cond = threading.Condition()
         self.events, self.event_seq = [], 0  # [(seq, name, json)], newest last
@@ -130,11 +186,14 @@ class DetectorServer:
                 self.cond.notify_all()
 
     def broadcast(self, name, **data):
+        """Send an event to every subscribed UI. Returns its id."""
         with self.event_cond:
             self.event_seq += 1
-            payload = json.dumps({"type": name, "at": int(time.time() * 1000), **data})
+            event_id = f"{self.boot}-{self.event_seq}"
+            payload = json.dumps({"type": name, "id": event_id, "at": int(time.time() * 1000), **data})
             self.events = (self.events + [(self.event_seq, name, payload)])[-SSE_HISTORY:]
             self.event_cond.notify_all()
+        return event_id
 
     def _handler(self):
         preview = self
@@ -156,6 +215,18 @@ class DetectorServer:
                     self._events()
                 else:
                     self.send_error(404)
+
+            def do_POST(self):
+                if self.path != "/ack":
+                    return self.send_error(404)
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                    incident = str(body["incident"])
+                except (ValueError, KeyError, TypeError):
+                    return self.send_error(400, "expected JSON {\"incident\": id}")
+                preview.on_ack(incident)
+                self.send_response(204)
+                self.end_headers()
 
             def _events(self):
                 self.send_response(200)
@@ -220,6 +291,12 @@ def main():
                    help="no window: log FALL DETECTED / CLEAR transitions to stdout (for Docker)")
     p.add_argument("--http-port", "--preview-port", dest="http_port", type=int, default=None,
                    help="serve the live view (/), MJPEG (/video) and fall events (/events) on PORT")
+    p.add_argument("--ntfy-url", default=None,
+                   help="ntfy topic URL for phone alerts, e.g. http://ntfy/opora-falls (off if unset)")
+    p.add_argument("--escalate-after", type=float, default=20,
+                   help="seconds without a response in the UI before the phone alert")
+    p.add_argument("--alert-text", default=DEFAULT_ALERT_TEXT)
+    p.add_argument("--ui-url", default=None, help="opened when the phone notification is tapped")
     args = p.parse_args()
 
     device = "mps" if torch.backends.mps.is_available() else ("0" if torch.cuda.is_available() else "cpu")
@@ -230,9 +307,13 @@ def main():
     print(f"Classes: {model.names}  -> alert on {sorted(model.names[i] for i in fall_ids)}")
 
     # Up before the camera: the UI can subscribe while a phone stream is still connecting.
+    escalator = Escalator(args.ntfy_url or None, args.escalate_after, args.alert_text, args.ui_url or None)
+    if escalator.ntfy_url:
+        print(f"Phone alert via {escalator.ntfy_url} if nobody responds within {args.escalate_after:g} s", flush=True)
+
     preview = None
     if args.http_port is not None:
-        preview = DetectorServer(args.http_port)
+        preview = DetectorServer(args.http_port, on_ack=escalator.ack)
         print(f"Live view on http://localhost:{preview.port}/, fall events on /events", flush=True)
 
     cap = open_capture(args.camera)
@@ -275,8 +356,9 @@ def main():
         if change:
             label = "FALL DETECTED" if change == "fall" else "CLEAR"
             print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {label}", flush=True)
-            if preview:
-                preview.broadcast(change)
+            incident = preview.broadcast(change) if preview else f"local-{time.time():.0f}"
+            if change == "fall":
+                escalator.start(incident)
 
         if args.headless and not (preview and preview.has_viewers()):
             continue

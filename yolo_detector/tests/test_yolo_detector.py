@@ -323,7 +323,8 @@ class TestYoloWebcam:
             server.broadcast("clear")
             lines = [resp.readline().decode().rstrip("\n") for _ in range(8)]
             assert lines[0] == "id: 2" and lines[1] == "event: fall"
-            assert _json.loads(lines[2].removeprefix("data: "))["type"] == "fall"
+            data = _json.loads(lines[2].removeprefix("data: "))
+            assert data["type"] == "fall" and data["id"] == f"{server.boot}-2"
             assert lines[4] == "id: 3" and lines[5] == "event: clear"
             conn.close()
         finally:
@@ -334,12 +335,63 @@ class TestYoloWebcam:
         seq = [[0], [0], [0], [0], [1], [0], [0]]
         webcam, _ = _setup_webcam_env(monkeypatch, names, seq)
         sent = []
-        monkeypatch.setattr(webcam.DetectorServer, "broadcast", lambda self, name, **kw: sent.append(name))
+        monkeypatch.setattr(webcam.DetectorServer, "broadcast", lambda self, name, **kw: sent.append(name) or f"id-{len(sent)}")
         monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--http-port", "0", "--alert-frames", "2"])
 
         webcam.main()
 
         assert sent == ["fall", "clear", "fall"]
+
+    def test_escalator_sends_phone_alert_only_without_response(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        sent = []
+        monkeypatch.setattr(webcam, "send_ntfy", lambda url, title, msg, click=None: sent.append((url, title, msg, click)))
+        esc = webcam.Escalator("http://ntfy/opora-falls", 0.05, "ULSIT Student has fallen in Hackathon Room", "http://pc:8080")
+
+        esc.start("a")          # nobody responds
+        esc.start("b")
+        assert esc.ack("b") is True    # responded in time
+        assert esc.ack("b") is False   # second ack is harmless
+        time.sleep(0.3)
+
+        assert sent == [("http://ntfy/opora-falls", "Fall - no response",
+                         "ULSIT Student has fallen in Hackathon Room. No response in the UI for 0.05 s.", "http://pc:8080")]
+        assert esc.ack("a") is False   # too late: already sent
+
+    def test_escalator_disabled_without_ntfy_url(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        esc = webcam.Escalator(None, 0.01, "x")
+        esc.start("a")
+        assert esc.timers == {}
+
+    def test_post_ack_reaches_escalator(self, monkeypatch):
+        import http.client
+
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        acked = []
+        server = webcam.DetectorServer(0, on_ack=acked.append)
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+            conn.request("POST", "/ack", body='{"incident": "123-4"}', headers={"Content-Type": "application/json"})
+            assert conn.getresponse().status == 204
+            conn.request("POST", "/ack", body="not json")
+            assert conn.getresponse().status == 400
+            assert acked == ["123-4"]
+        finally:
+            server.server.shutdown()
+
+    def test_main_starts_escalation_for_each_fall(self, monkeypatch):
+        names = {0: "Fallen", 1: "Standing"}
+        webcam, _ = _setup_webcam_env(monkeypatch, names, [[0], [0], [1], [0], [0]])
+        started = []
+        monkeypatch.setattr(webcam.Escalator, "start", lambda self, incident: started.append(incident))
+        monkeypatch.setattr(webcam.DetectorServer, "broadcast", lambda self, name, **kw: f"{name}-id")
+        monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--http-port", "0", "--alert-frames", "2",
+                                          "--ntfy-url", "http://ntfy/t"])
+
+        webcam.main()
+
+        assert started == ["fall-id", "fall-id"]  # one per incident, not for `clear`
 
     def test_unopenable_camera_exits(self, monkeypatch):
         webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [], opened=False)

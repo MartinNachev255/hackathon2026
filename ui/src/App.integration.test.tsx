@@ -126,6 +126,37 @@ describe('Opora station UI integration tests', () => {
     ).toBeInTheDocument();
   });
 
+  it('answering a detector alert tells the detector, so it skips the phone alert', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderAt('/');
+
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-1' }));
+    expect(fetchMock).not.toHaveBeenCalled(); // nobody has responded yet
+
+    // A second fall in the room before anyone responds joins the same alert
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-3' }));
+
+    // "Скрий" only hides the popup: not a response
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Скрий' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // "Отивам" on the card is: both incidents are reported, once each
+    await user.click(nav('Тревоги'));
+    const card = screen.getByRole('heading', { name: /ULSIT Student has fallen/ }).closest('article')!;
+    await user.click(within(card).getByRole('button', { name: 'Отивам' }));
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(init.body).incident])).toEqual([
+      ['/detector/ack', 'boot-1'],
+      ['/detector/ack', 'boot-3'],
+    ]);
+
+    await user.click(within(card).getByRole('link', { name: 'Отвори' }));
+    await user.click(screen.getByRole('button', { name: 'Проверено – добре' }));
+    expect(fetchMock).toHaveBeenCalledTimes(2); // closing later doesn't report again
+  });
+
   it('renders root App cleanly on / with no open alerts', () => {
     window.history.pushState({}, '', '/');
     render(<App />);

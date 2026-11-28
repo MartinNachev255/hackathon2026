@@ -5,16 +5,16 @@ export class FakeEventSource {
   readyState = 0;
   closed = false;
   onerror: (() => void) | null = null;
-  private listeners: Record<string, (() => void)[]> = {};
+  private listeners: Record<string, ((e: { data: string }) => void)[]> = {};
 
   constructor(public url: string) {
     FakeEventSource.instances.push(this);
   }
-  addEventListener(name: string, fn: () => void) {
+  addEventListener(name: string, fn: (e: { data: string }) => void) {
     (this.listeners[name] ??= []).push(fn);
   }
-  emit(name: string) {
-    this.listeners[name]?.forEach((fn) => fn());
+  emit(name: string, data: object = {}) {
+    this.listeners[name]?.forEach((fn) => fn({ data: JSON.stringify(data) }));
   }
   close() {
     this.closed = true;

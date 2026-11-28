@@ -13,7 +13,18 @@ services:
     #   phone on the same Wi-Fi:  CAMERA=http://192.168.1.50:8080/video
     #   USB webcam:               use docker-compose.webcam.yml instead (no .env change needed)
     # Extra args are appended after `webcam.py --headless`.
-    command: ["--camera", "${CAMERA:-0}", "--conf", "0.5", "--alert-frames", "5", "--http-port", "8081"]
+    command: ["--camera", "${CAMERA:-0}", "--conf", "0.5", "--alert-frames", "5", "--http-port", "8081",
+              "--ntfy-url", "http://ntfy/opora-falls", "--escalate-after", "20", "--ui-url", "${UI_URL:-}"]
     ports:
       - "8081:8081"   # live annotated view http://localhost:8081, fall events on /events
+    restart: unless-stopped
+
+  # Phone alerts: if a camera fall gets no response in the UI within 20 s, the detector pushes an
+  # urgent notification here. On the phone: ntfy app -> subscribe to opora-falls on http://<PC-IP>:8090
+  ntfy:
+    image: binwiederhier/ntfy
+    container_name: opora-ntfy
+    command: serve
+    ports:
+      - "8090:80"
     restart: unless-stopped
