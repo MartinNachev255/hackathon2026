@@ -2,7 +2,13 @@
 __pycache__/
 .pytest_cache/
 .venv*/
+.coverage
 .DS_Store
+
+# UI (Node / Vite / Vitest)
+ui/node_modules/
+ui/dist/
+ui/coverage/
 
 # MediaPipe pose model (auto-downloaded by the vision agent on first run)
 models/
