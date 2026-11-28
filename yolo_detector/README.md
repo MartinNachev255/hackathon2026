@@ -13,8 +13,30 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 Uses a separate environment from the vision agent: `mediapipe` installs a conflicting OpenCV build.
 
-## Retrain
+## Docker
 
-Download [Fall Detection v1](https://universe.roboflow.com/fyp-x7bzp/fall-detection-c0hwj/dataset/1) (YOLO format, CC BY 4.0), extract it as `yolo_detector/Fall Detection.v1i.yolo26/`, then `.venv/bin/python train.py` (50 epochs ≈ 2 h on an M4 Pro).
+`docker compose up yolo-detector` (from the repo root) builds a CPU-only image and runs `webcam.py --headless`: no window, it logs `FALL DETECTED` / `CLEAR` transitions to stdout (`docker logs -f opora-yolo-detector`). The video source comes from `CAMERA` in the repo-root `.env` (copy `.env.example`).
 
-Caveat: nearly every training image has exactly one fallen person, mostly from photos and videos rather than a room camera, so expect lower accuracy for several people lying close together or for a home webcam view.
+**Live view:** open http://localhost:8081 (or http://localhost:8080/detector/ through the UI) to watch the annotated video (boxes, FALL DETECTED banner, FPS). The raw MJPEG stream is at `/video`. Frames are only drawn while someone is watching.
+
+**Fall signal to the UI:** `/events` is a Server-Sent Events stream that sends `event: fall` once per confirmed fall (after `--alert-frames` consecutive frames) and `event: clear` when nobody is down any more. The UI subscribes through its nginx (`/detector/events`) and opens a MEDIUM alert "ULSIT Student has fallen in Hackathon Room" (see `ui/src/data/detector.ts`). While that alert is open, repeated falls don't add more; after it is resolved, the next fall raises a new one. Try it by hand: `curl -N http://localhost:8080/detector/events`.
+
+Outside Docker, `webcam.py --headless --http-port 8081` serves the same, and `npm run dev` in `ui/` proxies `/detector` to it.
+
+### Phone as the camera
+
+1. Install an IP-camera app on the phone and start its server:
+   - Android: **IP Webcam** → `http://<phone-ip>:8080/video`, or **DroidCam** → `http://<phone-ip>:4747/video`
+   - iPhone: any app that serves MJPEG or RTSP (e.g. an "IP camera" / RTSP server app); use the URL it shows.
+2. Check the URL opens in a browser on the computer (phone and computer on the same Wi-Fi; guest networks often block device-to-device traffic).
+3. Put it in `.env`: `CAMERA=http://192.168.1.50:8080/video`, then `docker compose up --build`.
+
+The detector waits for the phone if it isn't streaming yet and reconnects if the stream drops (screen lock, app closed, Wi-Fi blip). It always analyses the newest frame, so slow inference skips frames instead of lagging behind. Keep the phone's screen on and the app in the foreground; lower the app's resolution (640×480 is plenty) to save CPU.
+
+### USB webcam
+
+```bash
+docker compose -f docker-compose.webcam.yml up -d --build
+```
+
+Same stack, but the detector reads the host webcam `/dev/video0` (`CAMERA` in `.env` is ignored). Use `CAMERA_DEVICE=/dev/video2 docker compose -f docker-compose.webcam.yml up -d` for another device. Both setups use the same container names, so starting one replaces the other; `docker compose up -d` switches back to the phone.

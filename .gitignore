@@ -22,3 +22,6 @@ yolo_detector/*.zip
 yolo_detector/data.yaml
 yolo_detector/runs/
 yolo_detector/yolo26*.pt
+
+# Local environment (camera URL etc.)
+.env

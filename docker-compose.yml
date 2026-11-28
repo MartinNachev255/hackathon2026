@@ -5,3 +5,15 @@ services:
     ports:
       - "8080:80"
     restart: unless-stopped
+
+  yolo-detector:
+    build: ./yolo_detector
+    container_name: opora-yolo-detector
+    # Video source, set in .env (see .env.example):
+    #   phone on the same Wi-Fi:  CAMERA=http://192.168.1.50:8080/video
+    #   USB webcam:               use docker-compose.webcam.yml instead (no .env change needed)
+    # Extra args are appended after `webcam.py --headless`.
+    command: ["--camera", "${CAMERA:-0}", "--conf", "0.5", "--alert-frames", "5", "--http-port", "8081"]
+    ports:
+      - "8081:8081"   # live annotated view http://localhost:8081, fall events on /events
+    restart: unless-stopped

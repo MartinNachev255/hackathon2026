@@ -1,0 +1,18 @@
+# Same stack as docker-compose.yml, but the detector uses a USB webcam instead of a phone stream:
+#   docker compose -f docker-compose.webcam.yml up -d --build
+# Ignores CAMERA in .env. Pick another device with CAMERA_DEVICE=/dev/video2 (in .env or inline).
+# Uses the same container names, so starting one setup replaces the other.
+services:
+  ui:
+    extends:
+      file: docker-compose.yml
+      service: ui
+
+  yolo-detector:
+    extends:
+      file: docker-compose.yml
+      service: yolo-detector
+    devices:
+      - "${CAMERA_DEVICE:-/dev/video0}:/dev/video0"
+    # The host device always appears as /dev/video0 (camera 0) inside the container.
+    command: ["--camera", "0", "--conf", "0.5", "--alert-frames", "5", "--http-port", "8081"]
