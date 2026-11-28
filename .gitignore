@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+.pytest_cache/
+.venv*/
+.DS_Store
+
+# MediaPipe pose model (auto-downloaded by the vision agent on first run)
+models/
+
+# Vision agent diagnostics (python -m vision_agent --log ...)
+*.csv
+
+# YOLO detector: dataset and training outputs (only weights/best.pt is committed)
+yolo_detector/Fall Detection*/
+yolo_detector/*.zip
+yolo_detector/data.yaml
+yolo_detector/runs/
+yolo_detector/yolo26*.pt
