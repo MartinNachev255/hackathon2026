@@ -118,6 +118,16 @@ describe('alert helpers', () => {
     expect(residentStatus(disconnected, [])).toEqual({ level: 'info', label: 'Гривната е свалена' });
   });
 
+  it('residentStatus flags a low wristband battery, below any open alert', () => {
+    const low = makeResident({ band: { connected: true, battery: 9 } });
+    expect(residentStatus(low, [])).toEqual({ level: 'low', label: 'Ниска батерия – 9 %' });
+    expect(residentStatus(makeResident({ band: { connected: true, battery: 15 } }), []).level).toBe('low');
+    expect(residentStatus(makeResident({ band: { connected: true, battery: 16 } }), []).level).toBe('norm');
+
+    const fall = makeAlert({ residentId: 'R04', level: 'high', title: 'Вероятно падане' });
+    expect(residentStatus(low, [fall]).label).toBe('Вероятно падане');
+  });
+
   it('sourcesLabel describes camera+band, camera-only, and band-only accurately', () => {
     expect(sourcesLabel(makeAlert({ sources: ['camera', 'band'] }))).toBe('Камера + гривна');
     expect(sourcesLabel(makeAlert({ sources: ['camera'] }))).toBe('Само камера – обитателят не е идентифициран');

@@ -149,6 +149,10 @@ describe('Opora station UI integration tests', () => {
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(13); // 1 header + 12 residents
     expect(within(table).getByText('Гривната е свалена – няма данни')).toBeInTheDocument();
+    // R05's low battery: amber pill in the battery column and a status under the name
+    expect(within(table).getByTitle('Ниска батерия – заредете гривната')).toHaveTextContent('9');
+    expect(within(table).getByText('НИСКО · Ниска батерия – 9 %')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('План на етажа')).getByText('Ниска батерия – 9 %')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Само тревоги' }));
     expect(screen.getByRole('tab', { name: 'Само тревоги' })).toHaveAttribute('aria-selected', 'true');
@@ -321,6 +325,12 @@ describe('Opora station UI integration tests', () => {
     expect(screen.getByLabelText('Температура на кожата')).toBeInTheDocument();
     expect(screen.getByLabelText('Движение (акселерометър)')).toBeInTheDocument();
     unmount2();
+
+    const { unmount: low } = renderAt('/residents/R05');
+    expect(screen.getByText('свързана, батерия 9 % – ниска, заредете гривната')).toBeInTheDocument();
+    expect(screen.getByText('НИСКО · Ниска батерия – 9 %')).toBeInTheDocument();
+    expect(screen.getByText('Ниска батерия на гривната – 9 %, сменете или заредете')).toBeInTheDocument();
+    low();
 
     const { unmount: unmount3 } = renderAt('/residents/R10');
     expect(screen.getByText(/Гривната е свалена – няма показатели/)).toBeInTheDocument();

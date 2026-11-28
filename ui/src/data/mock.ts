@@ -125,7 +125,8 @@ export const residents: Resident[] = [
     band: { connected: true, battery: 62 },
     ...(DEMO_STARTUP_FALLS ? { override: { pulse: 115, spo2: 95, activity: 0 } } : {}),
   }),
-  r('R05', 'П.Г.', 'r105'),
+  // Low wristband battery: needs charging before the morning.
+  r('R05', 'П.Г.', 'r105', { band: { connected: true, battery: 9 } }),
   r('R06', 'С.Д.', 'r105', {
     locationId: 'bath',
     assignedTo: 'S2',
@@ -216,4 +217,8 @@ export const residentEvents: Record<string, ResidentEvent[]> = {
     { t: at('01:40'), level: 'info', text: 'Гривната е свалена – няма сигнал' },
   ],
   R10: [{ t: at('02:51'), level: 'info', text: 'Гривната е свалена – няма сигнал' }],
+  R05: [
+    { t: at('02:30'), level: 'low', text: 'Ниска батерия на гривната – 9 %, сменете или заредете' },
+    { t: at('00:15'), level: 'info', text: 'Батерията на гривната е под 20 %' },
+  ],
 };
