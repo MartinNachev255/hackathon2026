@@ -4,7 +4,7 @@ import { staff } from '../data/mock';
 import { isOutside } from '../data/simulator';
 import { OUTCOME_LABEL, useStore } from '../data/store';
 import type { Alert } from '../data/types';
-import { locationById, residentName, sourcesLabel } from '../lib/alerts';
+import { isLowBattery, locationById, residentName, sourcesLabel } from '../lib/alerts';
 import { hhmm, hhmmss, mss } from '../lib/time';
 
 export default function AlertDetailPage() {
@@ -145,7 +145,10 @@ function CurrentVitals({ residentId }: { residentId: string }) {
       <dt>Температура</dt>
       <dd><span className="kv-val">{last.temp.toFixed(1)} °C</span></dd>
       <dt>Батерия</dt>
-      <dd><span className="kv-val">{r.band.battery} %</span></dd>
+      <dd>
+        <span className={`kv-val ${isLowBattery(r) ? 'high' : ''}`}>{r.band.battery} %</span>
+        {isLowBattery(r) && <span className="val-alert"> · ниска</span>}
+      </dd>
       <dt>Местоположение</dt>
       <dd>{locationById(r.locationId).beacon}</dd>
     </dl>

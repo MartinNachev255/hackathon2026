@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import sys
+import time
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -108,7 +109,7 @@ def _setup_webcam_env(monkeypatch, class_names, frame_cls_sequences, opened=True
     wait_iter = iter(wait_keys or [])
 
     class FakeCap:
-        def __init__(self, _cam):
+        def __init__(self, _cam, *_args):
             self.idx = 0
 
         def isOpened(self):
@@ -125,6 +126,9 @@ def _setup_webcam_env(monkeypatch, class_names, frame_cls_sequences, opened=True
 
     fake_cv2 = types.ModuleType("cv2")
     fake_cv2.FONT_HERSHEY_SIMPLEX = 0
+    fake_cv2.CAP_FFMPEG = fake_cv2.CAP_PROP_OPEN_TIMEOUT_MSEC = fake_cv2.CAP_PROP_READ_TIMEOUT_MSEC = 0
+    fake_cv2.IMWRITE_JPEG_QUALITY = 1
+    fake_cv2.imencode = lambda _ext, _img, *_a: (True, SimpleNamespace(tobytes=lambda: b"JPEGDATA"))
     fake_cv2.VideoCapture = FakeCap
     fake_cv2.rectangle = lambda *a, **kw: None
 
@@ -199,6 +203,195 @@ class TestYoloWebcam:
         assert events["imshow"] == 2
         assert events["released"] is True
         assert events["destroyed"] is True
+
+    def test_headless_logs_transitions_without_window(self, monkeypatch, capsys):
+        names = {0: "Fallen", 1: "Standing"}
+        # alert after 2 frames, stays alerting (logged once), clears, alerts again
+        seq = [[0], [0], [0], [1], [0], [0]]
+        webcam, events = _setup_webcam_env(monkeypatch, names, seq)
+        monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--alert-frames", "2"])
+
+        webcam.main()
+
+        lines = capsys.readouterr().out.splitlines()
+        states = [l.split()[-1] for l in lines if l.endswith(("DETECTED", "CLEAR"))]
+        assert states == ["DETECTED", "CLEAR", "DETECTED"]
+        assert events["imshow"] == 0 and events["banners"] == 0
+        assert events["released"] is True and events["destroyed"] is False
+
+    def test_camera_accepts_index_or_url(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        assert webcam.camera_source("2") == 2
+        assert webcam.camera_source("rtsp://cam/stream") == "rtsp://cam/stream"
+
+    def test_stream_reconnects_after_drop(self, monkeypatch, capsys):
+        # Every connection opens but drops immediately (e.g. phone screen locked).
+        webcam, events = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+
+        class Stop(Exception):
+            pass
+
+        sleeps = []
+
+        def fake_sleep(s):
+            sleeps.append(s)
+            if len(sleeps) == 2:  # second reconnect: end the otherwise endless loop
+                raise Stop
+
+        monkeypatch.setattr(webcam.time, "sleep", fake_sleep)
+        monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--camera", "http://phone:8080/video"])
+
+        with pytest.raises(Stop):
+            webcam.main()
+
+        assert capsys.readouterr().out.count("Stream lost, reconnecting") == 2
+        assert events["imshow"] == 0
+
+    def test_latest_frame_skips_stale_frames(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+
+        class ListCap:
+            def __init__(self, frames):
+                self.frames = list(frames)
+
+            def read(self):
+                return (True, self.frames.pop(0)) if self.frames else (False, None)
+
+        reader = webcam.LatestFrame(ListCap(["f1", "f2", "f3"]))
+        reader.thread.join(timeout=2)
+
+        assert reader.read() == (True, "f3")      # f1/f2 were superseded, not queued
+        assert reader.read() == (False, None)     # then the stream-lost signal
+
+    def test_is_stream(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        assert webcam.is_stream("http://192.168.1.50:8080/video")
+        assert webcam.is_stream("rtsp://cam/stream")
+        assert not webcam.is_stream(0)
+        assert not webcam.is_stream("/tmp/video.mp4")
+
+    def test_preview_server_serves_page_and_mjpeg(self, monkeypatch):
+        import urllib.request
+
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        preview = webcam.DetectorServer(0)  # port 0: pick any free port
+        base = f"http://127.0.0.1:{preview.port}"
+        try:
+            page = urllib.request.urlopen(base + "/", timeout=5).read()
+            assert b'src="video"' in page
+            assert not preview.has_viewers()
+
+            stream = urllib.request.urlopen(base + "/video", timeout=5)
+            assert stream.headers["Content-Type"].startswith("multipart/x-mixed-replace")
+            for _ in range(50):  # wait for the handler to register the viewer
+                if preview.has_viewers():
+                    break
+                time.sleep(0.01)
+            assert preview.has_viewers()
+            preview.publish(object())
+            expected = b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 8\r\n\r\nJPEGDATA\r\n"
+            assert stream.read(len(expected)) == expected
+            stream.close()
+        finally:
+            preview.server.shutdown()
+
+    def test_headless_preview_without_viewers_skips_drawing(self, monkeypatch):
+        names = {0: "Fallen"}
+        webcam, events = _setup_webcam_env(monkeypatch, names, [[0], [0], [0]])
+        monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--http-port", "0", "--alert-frames", "1"])
+
+        webcam.main()
+
+        assert events["banners"] == 0 and events["imshow"] == 0
+
+    def test_events_stream_pushes_fall_and_clear(self, monkeypatch):
+        import http.client
+        import json as _json
+
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        server = webcam.DetectorServer(0)
+        server.broadcast("fall")  # before connecting: must not be replayed
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+            conn.request("GET", "/events")
+            resp = conn.getresponse()
+            assert resp.status == 200
+            assert resp.getheader("Content-Type") == "text/event-stream"
+            assert resp.readline() == b"retry: 3000\n" and resp.readline() == b"\n"
+
+            server.broadcast("fall")
+            server.broadcast("clear")
+            lines = [resp.readline().decode().rstrip("\n") for _ in range(8)]
+            assert lines[0] == "id: 2" and lines[1] == "event: fall"
+            data = _json.loads(lines[2].removeprefix("data: "))
+            assert data["type"] == "fall" and data["id"] == f"{server.boot}-2"
+            assert lines[4] == "id: 3" and lines[5] == "event: clear"
+            conn.close()
+        finally:
+            server.server.shutdown()
+
+    def test_main_broadcasts_one_fall_per_incident(self, monkeypatch):
+        names = {0: "Fallen", 1: "Standing"}
+        seq = [[0], [0], [0], [0], [1], [0], [0]]
+        webcam, _ = _setup_webcam_env(monkeypatch, names, seq)
+        sent = []
+        monkeypatch.setattr(webcam.DetectorServer, "broadcast", lambda self, name, **kw: sent.append(name) or f"id-{len(sent)}")
+        monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--http-port", "0", "--alert-frames", "2"])
+
+        webcam.main()
+
+        assert sent == ["fall", "clear", "fall"]
+
+    def test_escalator_sends_phone_alert_only_without_response(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        sent = []
+        monkeypatch.setattr(webcam, "send_ntfy", lambda url, title, msg, click=None: sent.append((url, title, msg, click)))
+        esc = webcam.Escalator("http://ntfy/opora-falls", 0.05, "ULSIT Student has fallen in Hackathon Room", "http://pc:8080")
+
+        esc.start("a")          # nobody responds
+        esc.start("b")
+        assert esc.ack("b") is True    # responded in time
+        assert esc.ack("b") is False   # second ack is harmless
+        time.sleep(0.3)
+
+        assert sent == [("http://ntfy/opora-falls", "Fall - no response",
+                         "ULSIT Student has fallen in Hackathon Room. No response in the UI for 0.05 s.", "http://pc:8080")]
+        assert esc.ack("a") is False   # too late: already sent
+
+    def test_escalator_disabled_without_ntfy_url(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        esc = webcam.Escalator(None, 0.01, "x")
+        esc.start("a")
+        assert esc.timers == {}
+
+    def test_post_ack_reaches_escalator(self, monkeypatch):
+        import http.client
+
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        acked = []
+        server = webcam.DetectorServer(0, on_ack=acked.append)
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+            conn.request("POST", "/ack", body='{"incident": "123-4"}', headers={"Content-Type": "application/json"})
+            assert conn.getresponse().status == 204
+            conn.request("POST", "/ack", body="not json")
+            assert conn.getresponse().status == 400
+            assert acked == ["123-4"]
+        finally:
+            server.server.shutdown()
+
+    def test_main_starts_escalation_for_each_fall(self, monkeypatch):
+        names = {0: "Fallen", 1: "Standing"}
+        webcam, _ = _setup_webcam_env(monkeypatch, names, [[0], [0], [1], [0], [0]])
+        started = []
+        monkeypatch.setattr(webcam.Escalator, "start", lambda self, incident: started.append(incident))
+        monkeypatch.setattr(webcam.DetectorServer, "broadcast", lambda self, name, **kw: f"{name}-id")
+        monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--http-port", "0", "--alert-frames", "2",
+                                          "--ntfy-url", "http://ntfy/t"])
+
+        webcam.main()
+
+        assert started == ["fall-id", "fall-id"]  # one per incident, not for `clear`
 
     def test_unopenable_camera_exits(self, monkeypatch):
         webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [], opened=False)

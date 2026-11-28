@@ -7,7 +7,7 @@ import { CURRENT_STAFF_ID } from '../data/mock';
 import { isOutside } from '../data/simulator';
 import { useStore } from '../data/store';
 import type { Alert, Level, Resident } from '../data/types';
-import { LEVELS, isOpen, locationById, residentName, residentStatus } from '../lib/alerts';
+import { LEVELS, isLowBattery, isOpen, locationById, residentName, residentStatus } from '../lib/alerts';
 import { ago } from '../lib/time';
 
 /** Hand-placed floor plan matching the Canva mock-up (7-column grid). */
@@ -20,7 +20,7 @@ const PLAN: { id?: string; col: string; row: number; kind?: 'corridor' | 'servic
   { id: 'bath', col: '6 / span 2', row: 1, kind: 'service' },
   { col: '1', row: 2 },
   { id: 'corridor', col: '2 / span 5', row: 2, kind: 'corridor' },
-  { col: '7', row: 2 },
+  { id: 'hackathon', col: '7', row: 2 },
   { id: 'hall', col: '1', row: 3 },
   { id: 'r106', col: '2', row: 3 },
   { id: 'r107', col: '3', row: 3 },
@@ -181,7 +181,13 @@ function VitalsTable() {
                       </td>
                       <td className={spo2Out ? 'val-alert' : ''}>{last.spo2}</td>
                       <td className={tempOut ? 'val-alert' : ''}>{last.temp.toFixed(1)}</td>
-                      <td>{r.band.battery}</td>
+                      <td>
+                        {isLowBattery(r) ? (
+                          <span className="pill low" title="Ниска батерия – заредете гривната">{r.band.battery} ⚠</span>
+                        ) : (
+                          r.band.battery
+                        )}
+                      </td>
                     </>
                   ) : (
                     <td colSpan={4} className="muted small">Гривната е свалена – няма данни</td>

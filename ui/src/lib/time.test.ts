@@ -2,12 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { ago, at, demoNow, hhmm, hhmmss, mss } from './time';
 
 describe('time utilities', () => {
-  it('demoNow returns a timestamp starting around 03:14 and advances with real time', () => {
-    const t1 = demoNow();
-    const d = new Date(t1);
-    expect(d.getHours()).toBe(3);
-    expect(d.getMinutes()).toBeGreaterThanOrEqual(14);
-    expect(demoNow()).toBeGreaterThanOrEqual(t1);
+  it('demoNow follows the device clock', () => {
+    const before = Date.now();
+    const t = demoNow();
+    expect(t).toBeGreaterThanOrEqual(before);
+    expect(t).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('at places all seeded "tonight" history in the past, whatever time the device shows', () => {
+    // Anchored on the most recent 03:14 that has already passed.
+    expect(at('03:14')).toBeLessThanOrEqual(Date.now());
+    expect(Date.now() - at('03:14')).toBeLessThan(24 * 3600_000);
+    expect(at('22:00')).toBeLessThan(at('03:14'));
   });
 
   it('at parses HH:MM and HH:MM:SS and puts evening hours (>= 12) on the previous day', () => {

@@ -90,6 +90,8 @@ export interface Alert {
   resolvedAt?: number;
   outcome?: Outcome;
   timeline: TimelineEntry[];
+  /** Fall-detector incidents behind this alert; reported back once someone responds. */
+  detectorIncidents?: string[];
 }
 
 export interface ResidentEvent {

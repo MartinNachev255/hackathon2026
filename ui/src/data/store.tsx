@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { demoNow } from '../lib/time';
+import { DETECTOR_FALL_TITLE, DETECTOR_LOCATION_ID, ackDetectorIncident, subscribeToDetector } from './detector';
 import * as mock from './mock';
 import { HISTORY_LEN, SAMPLE_MS, nextSample, seedHistory } from './simulator';
 import type { Alert, Outcome, Resident, VitalsSample } from './types';
@@ -24,18 +25,17 @@ export type Action =
   | { type: 'tick'; now: number }
   | { type: 'ack'; id: string }
   | { type: 'resolve'; id: string; outcome: Outcome }
-  | { type: 'cameraFall'; locationId: string }
+  | { type: 'cameraFall'; locationId: string; title?: string }
+  /** The real camera (YOLO fall detector) confirmed a fall. */
+  | { type: 'detectorFall'; incident?: string }
   | { type: 'bandImpact'; residentId: string }
+  | { type: 'combinedFall'; residentId: string }
   | { type: 'togglePrivacy' }
   | { type: 'toggleChime' };
 
-<<<<<<< Updated upstream
 export const ESC_STEP_MS = 120_000;
 
 export function init(): State {
-=======
-function init(): State {
->>>>>>> Stashed changes
   const now = demoNow();
   const residents = Object.fromEntries(mock.residents.map((r) => [r.id, r]));
   const vitals = Object.fromEntries(mock.residents.map((r) => [r.id, seedHistory(r, now)]));
@@ -121,7 +121,7 @@ export function reducer(s: State, action: Action): State {
       const alert: Alert = {
         id: `A-0${s.nextAlertNo}`,
         level: 'medium',
-        title: 'Обитател на пода',
+        title: action.title ?? 'Обитател на пода',
         details: ['Камера: човек на пода.', 'Камерата не разпознава кой е – проверете на място.'],
         locationId: loc.id,
         sources: ['camera'],
@@ -139,8 +139,29 @@ export function reducer(s: State, action: Action): State {
         ...s,
         alerts: [alert, ...s.alerts],
         nextAlertNo: s.nextAlertNo + 1,
-        announcement: `Нова тревога, средно ниво: обитател на пода, ${loc.name}.`,
+        announcement: action.title
+          ? `Нова тревога, средно ниво: ${action.title}.`
+          : `Нова тревога, средно ниво: обитател на пода, ${loc.name}.`,
       };
+    }
+
+    case 'detectorFall': {
+      const incidents = action.incident ? [action.incident] : [];
+      const existing = openAlertAt(s, DETECTOR_LOCATION_ID);
+      if (existing) {
+        // Same room still has an alert: one card, but every incident gets reported when answered.
+        if (!incidents.length) return s;
+        return {
+          ...s,
+          alerts: updateAlert(s, existing.id, (a) => ({
+            ...a,
+            detectorIncidents: [...(a.detectorIncidents ?? []), ...incidents],
+          })),
+        };
+      }
+      const next = reducer(s, { type: 'cameraFall', locationId: DETECTOR_LOCATION_ID, title: DETECTOR_FALL_TITLE });
+      const [created, ...rest] = next.alerts;
+      return { ...next, alerts: [{ ...created, detectorIncidents: incidents }, ...rest] };
     }
 
     case 'bandImpact': {
@@ -201,6 +222,67 @@ export function reducer(s: State, action: Action): State {
       };
     }
 
+    case 'combinedFall': {
+      // Camera and band agree at the same moment: straight to HIGH, named by the band.
+      const r = s.residents[action.residentId];
+      if (!r || !r.band.connected) return s;
+      const loc = mock.locations.find((l) => l.id === r.locationId)!;
+      if (!loc.hasCamera) return s;
+      const residents = {
+        ...s.residents,
+        [r.id]: { ...r, override: { pulse: 112, spo2: 94, activity: 0 } },
+      };
+      const details = ['Камера: човек на пода.', 'Гривна: удар, последван от неподвижност.'];
+      const existing = openAlertAt(s, loc.id);
+      if (existing) {
+        if (existing.level === 'high') return { ...s, residents };
+        return {
+          ...s,
+          residents,
+          alerts: updateAlert(s, existing.id, (a) => ({
+            ...a,
+            level: 'high',
+            title: 'Вероятно падане',
+            details,
+            residentId: a.residentId ?? r.id,
+            sources: ['camera', 'band'],
+            confidence: 0.91,
+            timeline: [
+              ...a.timeline,
+              { t: s.now, text: `Камера + гривна (${r.id}): падане` },
+              { t: s.now, text: 'Ниво повишено до', emphasis: 'ВИСОКО' },
+            ],
+          })),
+          announcement: `Тревога повишена до високо ниво: вероятно падане, ${loc.name}.`,
+        };
+      }
+      const alert: Alert = {
+        id: `A-0${s.nextAlertNo}`,
+        level: 'high',
+        title: 'Вероятно падане',
+        details,
+        residentId: r.id,
+        locationId: loc.id,
+        sources: ['camera', 'band'],
+        confidence: 0.91,
+        openedAt: s.now,
+        stillSince: s.now,
+        state: 'open',
+        timeline: [
+          { t: s.now, text: 'Камера: обитател на пода' },
+          { t: s.now, text: `Гривна (${r.id}): удар 3.0 g` },
+          { t: s.now, text: 'Ниво:', emphasis: 'ВИСОКО' },
+        ],
+      };
+      return {
+        ...s,
+        residents,
+        alerts: [alert, ...s.alerts],
+        nextAlertNo: s.nextAlertNo + 1,
+        announcement: `Нова тревога, високо ниво: вероятно падане, ${loc.name}.`,
+      };
+    }
+
     case 'togglePrivacy':
       return { ...s, privacy: !s.privacy };
     case 'toggleChime':
@@ -225,6 +307,7 @@ interface Store extends State {
   resolve: (id: string, outcome: Outcome) => void;
   cameraFall: (locationId: string) => void;
   bandImpact: (residentId: string) => void;
+  combinedFall: (residentId: string) => void;
   togglePrivacy: () => void;
   toggleChime: () => void;
 }
@@ -239,6 +322,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(id);
   }, []);
 
+  // Fall signals from the camera container.
+  useEffect(() => subscribeToDetector((incident) => dispatch({ type: 'detectorFall', incident })), []);
+
+  // Once a detector alert is answered ("Отивам" or closed), tell the detector, which then skips
+  // the phone alert it sends after 20 s without a response.
+  const reported = useRef(new Set<string>());
+  useEffect(() => {
+    for (const a of state.alerts) {
+      if (a.state === 'open') continue;
+      for (const incident of a.detectorIncidents ?? []) {
+        if (reported.current.has(incident)) continue;
+        reported.current.add(incident);
+        ackDetectorIncident(incident);
+      }
+    }
+  }, [state.alerts]);
+
   const store = useMemo<Store>(
     () => ({
       ...state,
@@ -246,6 +346,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resolve: (id, outcome) => dispatch({ type: 'resolve', id, outcome }),
       cameraFall: (locationId) => dispatch({ type: 'cameraFall', locationId }),
       bandImpact: (residentId) => dispatch({ type: 'bandImpact', residentId }),
+      combinedFall: (residentId) => dispatch({ type: 'combinedFall', residentId }),
       togglePrivacy: () => dispatch({ type: 'togglePrivacy' }),
       toggleChime: () => dispatch({ type: 'toggleChime' }),
     }),

@@ -1,8 +1,9 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { FakeEventSource } from './test/fakeEventSource';
 import { StoreProvider } from './data/store';
 import Layout from './layout/Layout';
 import AlertDetailPage from './pages/AlertDetailPage';
@@ -10,6 +11,9 @@ import AlertsPage from './pages/AlertsPage';
 import { HistoryPage, NotFoundPage, ResidentsPage, SettingsPage } from './pages/OtherPages';
 import ResidentPage from './pages/ResidentPage';
 import WardMapPage from './pages/WardMapPage';
+
+// The app starts with no open alerts, only tonight's 5 resolved ones (mock.DEMO_STARTUP_FALLS = false).
+// Tests raise alerts through the demo controls on the Settings page, as a presenter would.
 
 function renderAt(initialEntry = '/') {
   return render(
@@ -32,154 +36,310 @@ function renderAt(initialEntry = '/') {
   );
 }
 
+type User = ReturnType<typeof userEvent.setup>;
+
+const demo = {
+  cameraFall: async (user: User, room: string) => {
+    await user.selectOptions(screen.getByLabelText('Камера засича човек на пода в'), room);
+    await user.click(screen.getByRole('button', { name: 'Симулирай падане (камера)' }));
+  },
+  bandImpact: async (user: User, residentId: string) => {
+    await user.selectOptions(screen.getByLabelText('Гривна засича удар при'), residentId);
+    await user.click(screen.getByRole('button', { name: 'Симулирай удар (гривна)' }));
+  },
+  combinedFall: async (user: User, residentId: string) => {
+    await user.selectOptions(screen.getByLabelText('Камера и гривна засичат падане при'), residentId);
+    await user.click(screen.getByRole('button', { name: 'Изпрати ВИСОКА тревога (камера + гривна)' }));
+  },
+};
+
+const nav = (name: string) => screen.getByRole('link', { name });
+const badge = (n: number) => screen.getByRole('link', { name: `Текущи тревоги: ${n}` });
+const alarm = () => screen.queryByRole('alertdialog');
+
+/** Minimal Web Audio stand-in that records the siren's oscillators. */
 function mockAudioContext() {
-  const start = vi.fn();
-  const stop = vi.fn();
+  const oscillators: { type: string; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }[] = [];
   const resume = vi.fn().mockResolvedValue(undefined);
-  const ctor = vi.fn(() => ({
-    state: 'suspended',
-    currentTime: 0,
-    destination: {},
-    resume,
-    createOscillator: () => ({
-      frequency: { value: 0 },
-      connect: () => ({ connect: () => {} }),
-      start,
-      stop,
-    }),
-    createGain: () => ({
-      gain: {
-        setValueAtTime: vi.fn(),
-        exponentialRampToValueAtTime: vi.fn(),
+  const param = () => ({
+    value: 0,
+    setValueAtTime: vi.fn(),
+    linearRampToValueAtTime: vi.fn(),
+    cancelScheduledValues: vi.fn(),
+    setTargetAtTime: vi.fn(),
+  });
+  const ctor = vi.fn(function (this: unknown) {
+    return {
+      state: 'suspended',
+      currentTime: 0,
+      destination: {},
+      resume,
+      createOscillator: () => {
+        const osc = { type: '', frequency: param(), connect: (n: unknown) => n, start: vi.fn(), stop: vi.fn() };
+        oscillators.push(osc);
+        return osc;
       },
-      connect: vi.fn(),
-    }),
-  }));
+      createGain: () => ({ gain: param(), connect: (n: unknown) => n, disconnect: vi.fn() }),
+    };
+  });
   vi.stubGlobal('AudioContext', ctor);
-  return { ctor, start, stop, resume };
+  return { ctor, resume, oscillators };
 }
 
-describe('СтражНощ station UI integration tests', () => {
+describe('Opora station UI integration tests', () => {
   afterEach(() => {
+    FakeEventSource.instances = [];
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('renders root App cleanly on /', () => {
-    window.history.pushState({}, '', '/');
-    render(<App />);
-    expect(screen.getByText('СтражНощ')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Карта на отделението' })).toBeInTheDocument();
-  });
-
-  it('Chime plays Web Audio tones for open high/medium alerts and tolerates missing AudioContext', () => {
-    const audio = mockAudioContext();
+  it('a fall from the camera detector raises a MEDIUM alert in the Hackathon Room', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const user = userEvent.setup();
     renderAt('/');
-    expect(audio.ctor).toHaveBeenCalledTimes(1);
-    expect(audio.resume).toHaveBeenCalled();
-    expect(audio.start).toHaveBeenCalledTimes(2);
-    expect(audio.stop).toHaveBeenCalledTimes(2);
+    expect(badge(0)).toBeInTheDocument();
+
+    const [es] = FakeEventSource.instances;
+    expect(es.url).toBe('/detector/events');
+    act(() => es.emit('fall'));
+
+    const dialog = screen.getByRole('alertdialog', { name: 'ULSIT Student has fallen in Hackathon Room' });
+    expect(dialog).toHaveClass('medium');
+    expect(badge(1)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('ULSIT Student has fallen in Hackathon Room');
+    await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
+
+    // The map marks the Hackathon Room with an unidentified person
+    const plan = screen.getByLabelText('План на етажа');
+    expect(within(plan).getByText('Hackathon Room')).toBeInTheDocument();
+    expect(
+      within(plan).getByRole('link', { name: 'Неидентифициран човек – ULSIT Student has fallen in Hackathon Room' }),
+    ).toHaveAttribute('href', '/alerts/A-0415');
+
+    // Repeated signals for the same incident don't stack up
+    act(() => es.emit('fall'));
+    expect(badge(1)).toBeInTheDocument();
+
+    await user.click(nav('Тревоги'));
+    expect(
+      screen.getByRole('heading', { name: 'ULSIT Student has fallen in Hackathon Room – Hackathon Room' }),
+    ).toBeInTheDocument();
   });
 
-  it('WardMapPage renders floor plan, filters vitals table, and respects privacy mode', async () => {
+  it('answering a detector alert tells the detector, so it skips the phone alert', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     renderAt('/');
 
-    // Floor plan rooms and service areas
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-1' }));
+    expect(fetchMock).not.toHaveBeenCalled(); // nobody has responded yet
+
+    // A second fall in the room before anyone responds joins the same alert
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-3' }));
+
+    // "Скрий" only hides the popup: not a response
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Скрий' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // "Отивам" on the card is: both incidents are reported, once each
+    await user.click(nav('Тревоги'));
+    const card = screen.getByRole('heading', { name: /ULSIT Student has fallen/ }).closest('article')!;
+    await user.click(within(card).getByRole('button', { name: 'Отивам' }));
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(init.body).incident])).toEqual([
+      ['/detector/ack', 'boot-1'],
+      ['/detector/ack', 'boot-3'],
+    ]);
+
+    await user.click(within(card).getByRole('link', { name: 'Отвори' }));
+    await user.click(screen.getByRole('button', { name: 'Проверено – добре' }));
+    expect(fetchMock).toHaveBeenCalledTimes(2); // closing later doesn't report again
+  });
+
+  it('renders root App cleanly on / with no open alerts', () => {
+    window.history.pushState({}, '', '/');
+    render(<App />);
+    expect(screen.getByText('Opora')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Карта на отделението' })).toBeInTheDocument();
+    expect(badge(0)).toHaveAttribute('href', '/alerts');
+    expect(screen.getByText('Мария Георгиева')).toBeInTheDocument();
+    expect(alarm()).not.toBeInTheDocument();
+  });
+
+  it('WardMapPage renders floor plan and filters vitals table', async () => {
+    const user = userEvent.setup();
+    renderAt('/');
+
     const plan = screen.getByLabelText('План на етажа');
     expect(within(plan).getByText('Стая 104')).toBeInTheDocument();
     expect(within(plan).getByText('Баня (обща)')).toBeInTheDocument();
     expect(within(plan).getByText('Коридор')).toBeInTheDocument();
     expect(within(plan).getByText('Сестринска стая')).toBeInTheDocument();
 
-    // Open alert count badge starts at 3
-    expect(screen.getByRole('link', { name: 'Отворени тревоги: 3' })).toBeInTheDocument();
-
-    // Vitals table filters
     const table = screen.getByRole('table');
     expect(within(table).getAllByRole('row')).toHaveLength(13); // 1 header + 12 residents
     expect(within(table).getByText('Гривната е свалена – няма данни')).toBeInTheDocument();
+    // R05's low battery: amber pill in the battery column and a status under the name
+    expect(within(table).getByTitle('Ниска батерия – заредете гривната')).toHaveTextContent('9');
+    expect(within(table).getByText('НИСКО · Ниска батерия – 9 %')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('План на етажа')).getByText('Ниска батерия – 9 %')).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Само тревоги' }));
     expect(screen.getByRole('tab', { name: 'Само тревоги' })).toHaveAttribute('aria-selected', 'true');
-    expect(within(table).getAllByRole('row')).toHaveLength(4); // 1 header + 3 alert residents
+    expect(within(table).getAllByRole('row')).toHaveLength(1); // header only: nobody has an open alert
 
     await user.click(screen.getByRole('tab', { name: 'Мои обитатели' }));
     expect(within(table).getAllByRole('row')).toHaveLength(9); // 1 header + 8 assigned to S1
-
-    // Toggle privacy mode from TopBar -> replaces initials with pseudonymous IDs
-    const privacyBtn = screen.getByRole('button', { name: /Поверителен/ });
-    expect(privacyBtn).toHaveAttribute('aria-pressed', 'false');
-    await user.click(privacyBtn);
-    expect(privacyBtn).toHaveAttribute('aria-pressed', 'true');
-    expect(within(table).getByText('R04')).toBeInTheDocument();
-    expect(within(table).queryByText('И.П.')).not.toBeInTheDocument();
   });
 
-  it('AlertsPage sorts open alerts by severity, switches tabs, and acknowledges inline', async () => {
+  it('MEDIUM alarm: amber popup with a soft siren that "Скрий" silences', async () => {
+    const audio = mockAudioContext();
+    const user = userEvent.setup();
+    renderAt('/settings');
+
+    await demo.cameraFall(user, 'r108');
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Обитател на пода' });
+    expect(dialog).toHaveClass('alarm-card', 'medium');
+    expect(within(dialog).getByText('СРЕДНО')).toBeInTheDocument();
+    expect(within(dialog).getByText('Само един сензор – проверете на място.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('list', { name: 'Само камера – обитателят не е идентифициран' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Отивам' })).toHaveFocus();
+
+    // The first click unlocked audio; the popup then started one siren (tone + sweep).
+    expect(audio.ctor).toHaveBeenCalledTimes(1);
+    expect(audio.resume).toHaveBeenCalled();
+    expect(audio.oscillators.map((o) => o.type)).toEqual(['triangle', 'sine']);
+    expect(audio.oscillators.every((o) => o.start.mock.calls.length === 1)).toBe(true);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
+    expect(alarm()).not.toBeInTheDocument();
+    expect(audio.oscillators.every((o) => o.stop.mock.calls.length === 1)).toBe(true);
+    expect(badge(1)).toBeInTheDocument(); // hiding the popup does not acknowledge the alert
+  });
+
+  it('HIGH alarm takes over from MEDIUM with a harsher siren', async () => {
+    const audio = mockAudioContext();
+    const user = userEvent.setup();
+    renderAt('/settings');
+
+    await demo.cameraFall(user, 'r108');
+    expect(screen.getByRole('alertdialog')).toHaveClass('medium');
+
+    await demo.combinedFall(user, 'R12');
+    const dialog = screen.getByRole('alertdialog', { name: 'Вероятно падане' });
+    expect(dialog).toHaveClass('alarm-card', 'high');
+    expect(within(dialog).getByText('Е.Т., Обща зала')).toBeInTheDocument();
+    expect(within(dialog).getByRole('list', { name: 'Камера + гривна' })).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Само един сензор/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText('+1 още тревоги')).toBeInTheDocument();
+
+    // Medium siren stopped, a fresh sawtooth siren started.
+    expect(audio.oscillators.map((o) => o.type)).toEqual(['triangle', 'sine', 'sawtooth', 'sine']);
+    expect(audio.oscillators.slice(0, 2).every((o) => o.stop.mock.calls.length === 1)).toBe(true);
+    expect(audio.oscillators.slice(2).every((o) => o.stop.mock.calls.length === 0)).toBe(true);
+  });
+
+  it('alarm still shows when Web Audio is unavailable, and the chime setting mutes it', async () => {
+    vi.stubGlobal('AudioContext', undefined);
+    const user = userEvent.setup();
+    renderAt('/settings');
+
+    const chime = screen.getByRole('checkbox', { name: /Алармен сигнал/ });
+    expect(chime).toBeChecked();
+    await user.click(chime);
+    expect(chime).not.toBeChecked();
+
+    await demo.cameraFall(user, 'r103');
+    expect(screen.getByRole('alertdialog', { name: 'Обитател на пода' })).toBeInTheDocument();
+  });
+
+  it('AlertsPage lists open alerts by severity and acknowledges inline', async () => {
     const user = userEvent.setup();
     renderAt('/alerts');
 
-    const openSection = screen.getByLabelText('Отворени тревоги');
-    const headings = within(openSection).getAllByRole('heading', { level: 2 });
-    expect(headings.map((h) => h.textContent)).toEqual([
-      'Вероятно падане – И.П., Стая 104',
-      'Удар без движение – С.Д., Баня',
-      'Станал от леглото – Н.К., Коридор',
-    ]);
+    // Starts empty, with tonight's resolved alerts below.
+    expect(screen.getByRole('tab', { name: 'Текущи (0)' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Няма текущи тревоги.')).toBeInTheDocument();
+    const confirmed = screen.getByRole('heading', { name: 'Потвърдени тази нощ' }).closest('section')!;
+    expect(within(confirmed).getAllByRole('row')).toHaveLength(6); // 1 header + 5 resolved
 
-    // Acknowledge the first (HIGH) alert inline
-    const firstCard = within(openSection).getAllByRole('article')[0];
-    const ackBtn = within(firstCard).getByRole('button', { name: 'Отивам' });
-    await user.click(ackBtn);
+    await user.click(nav('Настройки'));
+    await demo.cameraFall(user, 'r108');
+    await demo.bandImpact(user, 'R06');
+    await demo.combinedFall(user, 'R12');
+    await user.click(nav('Тревоги'));
 
-    expect(within(firstCard).getByRole('button', { name: 'Поета' })).toBeDisabled();
-    expect(within(firstCard).getByText(/Пое: Мария Г\./)).toBeInTheDocument();
-    expect(within(firstCard).getByText('Ескалацията е спряна')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Текущи (3)' })).toBeInTheDocument();
+    const openSection = screen.getByLabelText('Текущи тревоги');
+    const headings = within(openSection)
+      .getAllByRole('heading', { level: 2 })
+      .map((h) => h.textContent);
+    expect(headings[0]).toBe('Вероятно падане – Е.Т., Обща зала'); // HIGH first
+    expect(headings.slice(1).sort()).toEqual(['Обитател на пода – Стая 108', 'Удар без движение – С.Д., Баня']);
 
-    // Switch to confirmed tab
+    const cameraOnly = within(openSection).getByRole('heading', { name: 'Обитател на пода – Стая 108' }).closest('article')!;
+    expect(within(cameraOnly).getByText('Обитателят не е идентифициран')).toBeInTheDocument();
+
+    const first = within(openSection).getAllByRole('article')[0];
+    expect(within(first).getByText('ВИСОКО')).toBeInTheDocument();
+    expect(within(first).getByText('0.91')).toBeInTheDocument();
+    await user.click(within(first).getByRole('button', { name: 'Отивам' }));
+    expect(within(first).getByRole('button', { name: 'Поета' })).toBeDisabled();
+    expect(within(first).getByText(/Пое: Мария Г\./)).toBeInTheDocument();
+    expect(badge(3)).toBeInTheDocument(); // acknowledged alerts stay open until resolved
+
     await user.click(screen.getByRole('tab', { name: /Потвърдени тази нощ/ }));
-    expect(screen.queryByLabelText('Отворени тревоги')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Текущи тревоги')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Потвърдени тази нощ' })).toBeInTheDocument();
   });
 
-  it('AlertDetailPage shows keypoint privacy skeleton for camera alerts, escalates, and resolves', async () => {
+  it('AlertDetailPage shows sensors, vitals and timeline, then acknowledges and resolves', async () => {
     const user = userEvent.setup();
-    renderAt('/alerts/A-0412');
+    renderAt('/settings');
+    await demo.combinedFall(user, 'R12');
 
+    // "Отвори" on the popup opens the detail without acknowledging.
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Отвори' }));
     expect(screen.getByRole('heading', { name: 'Детайл на тревога' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /Схема от ключови точки/ })).toBeInTheDocument();
+    expect(alarm()).not.toBeInTheDocument(); // no popup for the alert already on screen
     expect(document.querySelector('video')).toBeNull(); // privacy: no video ever rendered
-    expect(screen.getByText('78°')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Е.Т. (R12) – Обща зала' })).toHaveAttribute('href', '/residents/R12');
     expect(screen.getByText('Камера + гривна')).toBeInTheDocument();
+    expect(screen.getByText('Без движение от')).toBeInTheDocument();
+    expect(screen.getByText('Пулс')).toBeInTheDocument();
+    const timeline = screen.getByRole('heading', { name: 'Хронология на събитието' }).closest('section')!;
+    expect(within(timeline).getByText('ВИСОКО')).toBeInTheDocument();
+    expect(screen.getByText(/никой не я е поел/)).toBeInTheDocument();
 
-    // Escalate step 1 -> 2 -> 3, then button disables
-    const escBtn = screen.getByRole('button', { name: 'Ескалирай сега' });
-    await user.click(escBtn);
-    expect(screen.getByText(/Ниво 2: Втори служител/)).toBeInTheDocument();
-    await user.click(escBtn);
-    expect(screen.getByText(/Ниво 3: Старша смяна/)).toBeInTheDocument();
-    expect(escBtn).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Отивам' }));
+    expect(screen.getByText(/Пое: Мария Г\. в/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Отивам' })).not.toBeInTheDocument();
 
-    // Resolve with outcome -> updates badge from 3 to 2 and locks actions
     await user.click(screen.getByRole('button', { name: 'Проверено – добре' }));
     expect(screen.getByRole('heading', { name: 'Затворена' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Отворени тревоги: 2' })).toBeInTheDocument();
+    expect(screen.getByText(/от Мария Г\. в/)).toBeInTheDocument();
+    expect(badge(0)).toBeInTheDocument();
   });
 
-  it('AlertDetailPage handles band-only (no camera), camera-only (anonymous), and missing alerts', () => {
-    const { unmount } = renderAt('/alerts/A-0413');
-    expect(screen.getByText(/Няма камера в помещението/)).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: /Схема от ключови точки/ })).not.toBeInTheDocument();
+  it('AlertDetailPage handles band-only, camera-only (anonymous), and missing alerts', () => {
+    const { unmount } = renderAt('/alerts/A-0408'); // resolved, band only, R10's band is now off
+    expect(screen.getByText('Само гривна, без камера')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Г.К. (R10) – Стая 109' })).toBeInTheDocument();
+    expect(screen.getByText('Гривната е свалена – няма данни.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Затворена' })).toBeInTheDocument();
     unmount();
 
     const { unmount: unmount2 } = renderAt('/alerts/A-0407');
     expect(screen.getByText(/Само камера – обитателят не е идентифициран\. Проверете на място\./)).toBeInTheDocument();
     expect(screen.getByText(/Няма свързана гривна/)).toBeInTheDocument();
+    expect(screen.getByText('Проверено – нужда от помощ')).toBeInTheDocument();
     unmount2();
 
     renderAt('/alerts/NON-EXISTENT');
     expect(screen.getByRole('heading', { name: 'Тревогата не е намерена' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Към тревогите' })).toHaveAttribute('href', '/alerts');
   });
 
   it('ResidentsPage and ResidentPage display connected vitals, disconnected state, and not-found state', () => {
@@ -190,12 +350,18 @@ describe('СтражНощ station UI integration tests', () => {
 
     const { unmount: unmount2 } = renderAt('/residents/R04');
     expect(screen.getByRole('heading', { name: 'Обитател – И.П. (R04)' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Отвори тревогата' })).toHaveAttribute('href', '/alerts/A-0412');
+    expect(screen.queryByRole('link', { name: 'Отвори тревогата' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('Пулс')).toBeInTheDocument();
     expect(screen.getByLabelText('SpO₂')).toBeInTheDocument();
     expect(screen.getByLabelText('Температура на кожата')).toBeInTheDocument();
     expect(screen.getByLabelText('Движение (акселерометър)')).toBeInTheDocument();
     unmount2();
+
+    const { unmount: low } = renderAt('/residents/R05');
+    expect(screen.getByText('свързана, батерия 9 % – ниска, заредете гривната')).toBeInTheDocument();
+    expect(screen.getByText('НИСКО · Ниска батерия – 9 %')).toBeInTheDocument();
+    expect(screen.getByText('Ниска батерия на гривната – 9 %, сменете или заредете')).toBeInTheDocument();
+    low();
 
     const { unmount: unmount3 } = renderAt('/residents/R10');
     expect(screen.getByText(/Гривната е свалена – няма показатели/)).toBeInTheDocument();
@@ -209,7 +375,7 @@ describe('СтражНощ station UI integration tests', () => {
   it('HistoryPage renders all alerts and NotFoundPage handles unknown routes', () => {
     const { unmount } = renderAt('/history');
     expect(screen.getByRole('heading', { name: 'История на смяната' })).toBeInTheDocument();
-    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(9); // 1 header + 8 alerts
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(6); // 1 header + 5 alerts
     unmount();
 
     renderAt('/does-not-exist');
@@ -217,57 +383,51 @@ describe('СтражНощ station UI integration tests', () => {
     expect(screen.getByRole('link', { name: 'Към картата' })).toHaveAttribute('href', '/');
   });
 
-  it('end-to-end demo scenario: camera fall -> anonymous map marker -> band fusion -> HIGH -> ack -> resolve', async () => {
+  it('end-to-end demo: camera fall -> anonymous marker -> band fusion -> HIGH popup -> go -> resolve', async () => {
     const user = userEvent.setup();
     renderAt('/settings');
 
-    // 1. Trigger camera fall in Стая 101 (calm room where R01 resides)
-    await user.selectOptions(screen.getByLabelText('Камера засича човек на пода в'), 'r101');
-    await user.click(screen.getByRole('button', { name: 'Симулирай падане (камера)' }));
-
-    // Open alerts badge increments 3 -> 4 and assertive live region announces it
-    expect(screen.getByRole('link', { name: 'Отворени тревоги: 4' })).toBeInTheDocument();
+    // 1. Camera sees someone on the floor in Стая 101: MEDIUM, anonymous, announced.
+    await demo.cameraFall(user, 'r101');
+    expect(badge(1)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Нова тревога, средно ниво: обитател на пода, Стая 101.');
+    const medium = screen.getByRole('alertdialog', { name: 'Обитател на пода' });
+    expect(within(medium).getAllByText('Стая 101').length).toBeGreaterThan(0);
+    await user.click(within(medium).getByRole('button', { name: 'Скрий' }));
 
-    // 2. Check Ward Map shows anonymous "?" marker for the camera-only fall
-    await user.click(screen.getByRole('link', { name: 'Карта' }));
-    expect(screen.getByRole('link', { name: 'Неидентифициран човек – Обитател на пода' })).toHaveAttribute(
-      'href',
-      '/alerts/A-0415',
-    );
+    // 2. The map shows an unidentified-person marker; the hidden popup stays hidden.
+    await user.click(nav('Карта'));
+    expect(alarm()).not.toBeInTheDocument();
+    expect(nav('Неидентифициран човек – Обитател на пода')).toHaveAttribute('href', '/alerts/A-0415');
 
-    // 3. Return to Settings and trigger wristband impact for R01 (in Стая 101) -> sensor fusion!
-    await user.click(screen.getByRole('link', { name: 'Настройки' }));
-    await user.selectOptions(screen.getByLabelText('Гривна засича удар при'), 'R01');
-    await user.click(screen.getByRole('button', { name: 'Симулирай удар (гривна)' }));
-
-    // Still 4 open alerts (fused in place, not duplicated!) and announced as HIGH
-    expect(screen.getByRole('link', { name: 'Отворени тревоги: 4' })).toBeInTheDocument();
+    // 3. R01's band (also in Стая 101) reports an impact: the camera alert is upgraded in place.
+    await user.click(nav('Настройки'));
+    await demo.bandImpact(user, 'R01');
+    expect(badge(1)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Тревога повишена до високо ниво: вероятно падане, Стая 101.');
+    // Off the map, a new popup waits a while after the last one was hidden...
+    expect(alarm()).not.toBeInTheDocument();
 
-    // 4. Open the fused alert via Alerts page, verify HIGH + R01 identified, ack and resolve
-    await user.click(screen.getByRole('link', { name: 'Тревоги' }));
-    const openSection = screen.getByLabelText('Отворени тревоги');
-    const fusedHeading = within(openSection).getByRole('heading', { name: 'Вероятно падане – В.В., Стая 101' });
-    const fusedCard = fusedHeading.closest('article')!;
-    expect(within(fusedCard).getByText('ВИСОКО')).toBeInTheDocument();
+    // ...but on the map it shows straight away, as a new HIGH event with the band's name.
+    await user.click(nav('Карта'));
+    const high = screen.getByRole('alertdialog', { name: 'Вероятно падане' });
+    expect(high).toHaveClass('high');
+    expect(within(high).getByText('В.В., Стая 101')).toBeInTheDocument();
 
-    await user.click(within(fusedCard).getByRole('link', { name: 'Отвори' }));
+    // 4. "Отивам" acknowledges and opens the detail.
+    await user.click(within(high).getByRole('button', { name: 'Отивам' }));
     expect(screen.getByRole('heading', { name: 'Детайл на тревога' })).toBeInTheDocument();
-    expect(screen.getByText('Камера + гривна')).toBeInTheDocument();
+    expect(alarm()).not.toBeInTheDocument();
+    expect(screen.getByText(/Пое: Мария Г\. в/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Отивам' }));
-    expect(screen.getByText(/ескалацията е спряна/)).toBeInTheDocument();
+    // 5. The resident page links back to the open alert.
+    await user.click(screen.getByRole('link', { name: 'В.В. (R01) – Стая 101' }));
+    expect(screen.getByRole('link', { name: 'Отвори тревогата' })).toHaveAttribute('href', '/alerts/A-0415');
+    await user.click(screen.getByRole('link', { name: 'Отвори тревогата' }));
 
+    // 6. Resolve: nothing left open.
     await user.click(screen.getByRole('button', { name: 'Проверено – нужда от помощ' }));
     expect(screen.getByRole('heading', { name: 'Затворена' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Отворени тревоги: 3' })).toBeInTheDocument();
-
-    // 5. Verify Settings checkboxes toggle chime and privacy cleanly
-    await user.click(screen.getByRole('link', { name: 'Настройки' }));
-    const chimeCb = screen.getByRole('checkbox', { name: /Звуков сигнал/ });
-    expect(chimeCb).toBeChecked();
-    await user.click(chimeCb);
-    expect(chimeCb).not.toBeChecked();
+    expect(badge(0)).toBeInTheDocument();
   });
 });

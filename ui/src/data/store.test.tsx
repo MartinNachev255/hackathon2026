@@ -1,82 +1,87 @@
 import { render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ESC_STEP_MS, OUTCOME_LABEL, init, reducer, useStore } from './store';
+import * as mock from './mock';
+import { OUTCOME_LABEL, init, reducer, useStore } from './store';
 import { HISTORY_LEN, SAMPLE_MS } from './simulator';
+
+// The app starts with only tonight's resolved history (mock.DEMO_STARTUP_FALLS = false), so tests
+// create the open alerts they need through the same actions the demo controls dispatch.
 
 describe('store reducer & state invariants', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('init seeds residents, vitals, alerts, and default settings', () => {
+  it('init seeds residents, vitals, the resolved history, and default settings', () => {
     const state = init();
     expect(Object.keys(state.residents)).toHaveLength(12);
     expect(state.vitals.R01).toHaveLength(HISTORY_LEN);
     expect(state.vitals.R10).toEqual([]); // disconnected band has no vitals
-    expect(state.alerts.length).toBeGreaterThanOrEqual(8);
+    expect(state.alerts).toBe(mock.alerts);
+    expect(mock.DEMO_STARTUP_FALLS).toBe(false);
+    expect(state.alerts).toHaveLength(5);
+    expect(state.alerts.every((a) => a.state === 'resolved')).toBe(true);
     expect(state.privacy).toBe(false);
     expect(state.chime).toBe(true);
+    expect(state.announcement).toBe('');
     expect(state.nextAlertNo).toBe(415);
   });
 
   it('ack transitions open -> acknowledged and is idempotent', () => {
-    const s0 = init();
-    const s1 = reducer(s0, { type: 'ack', id: 'A-0412' });
-    const a1 = s1.alerts.find((a) => a.id === 'A-0412')!;
+    const s0 = reducer(init(), { type: 'bandImpact', residentId: 'R02' });
+    const id = s0.alerts[0].id;
+    const s1 = reducer(s0, { type: 'ack', id });
+    const a1 = s1.alerts.find((a) => a.id === id)!;
     expect(a1.state).toBe('acknowledged');
     expect(a1.acknowledgedBy).toBe('S1');
     expect(a1.acknowledgedAt).toBe(s0.now);
     expect(a1.timeline.at(-1)?.text).toContain('Отивам');
 
     // Second ack must be a no-op (no duplicate timeline entries)
-    const s2 = reducer(s1, { type: 'ack', id: 'A-0412' });
-    const a2 = s2.alerts.find((a) => a.id === 'A-0412')!;
+    const s2 = reducer(s1, { type: 'ack', id });
+    const a2 = s2.alerts.find((a) => a.id === id)!;
     expect(a2.timeline).toHaveLength(a1.timeline.length);
 
     // Ack on an already resolved alert is a no-op
     const s3 = reducer(s0, { type: 'ack', id: 'A-0408' });
-    expect(s3.alerts.find((a) => a.id === 'A-0408')!.state).toBe('resolved');
+    expect(s3.alerts.find((a) => a.id === 'A-0408')).toBe(s0.alerts.find((a) => a.id === 'A-0408'));
   });
 
   it('resolve closes alert, records outcome, clears resident override, and is idempotent', () => {
-    const s0 = init();
-    expect(s0.residents.R04.override).toBeDefined();
+    const s0 = reducer(init(), { type: 'bandImpact', residentId: 'R02' });
+    const id = s0.alerts[0].id;
+    expect(s0.residents.R02.override).toBeDefined();
 
-    const s1 = reducer(s0, { type: 'resolve', id: 'A-0412', outcome: 'needed_help' });
-    const a1 = s1.alerts.find((a) => a.id === 'A-0412')!;
+    const s1 = reducer(s0, { type: 'resolve', id, outcome: 'needed_help' });
+    const a1 = s1.alerts.find((a) => a.id === id)!;
     expect(a1.state).toBe('resolved');
     expect(a1.outcome).toBe('needed_help');
-    expect(a1.acknowledgedBy).toBe('S1');
+    expect(a1.acknowledgedBy).toBe('S1'); // resolving without "Отивам" still records who took it
+    expect(a1.acknowledgedAt).toBe(s0.now);
     expect(a1.resolvedBy).toBe('S1');
     expect(a1.resolvedAt).toBe(s0.now);
     expect(a1.timeline.at(-1)?.text).toContain(OUTCOME_LABEL.needed_help);
-    expect(s1.residents.R04.override).toBeUndefined();
+    expect(s1.residents.R02.override).toBeUndefined();
 
     // Resolving again is a no-op
-    const s2 = reducer(s1, { type: 'resolve', id: 'A-0412', outcome: 'false_alarm' });
+    const s2 = reducer(s1, { type: 'resolve', id, outcome: 'false_alarm' });
     expect(s2).toBe(s1);
 
     // Resolving unknown id is a no-op
     expect(reducer(s0, { type: 'resolve', id: 'NOPE', outcome: 'ok' })).toBe(s0);
   });
 
-  it('escalate climbs steps 1 -> 2 -> 3 and caps at 3', () => {
-    const s0 = init();
-    const s1 = reducer(s0, { type: 'escalate', id: 'A-0412' });
-    const a1 = s1.alerts.find((a) => a.id === 'A-0412')!;
-    expect(a1.escalationStep).toBe(2);
-    expect(a1.escalateAt).toBe(s0.now + ESC_STEP_MS);
-    expect(a1.timeline.at(-1)?.text).toContain('втори служител');
+  it('resolve keeps the earlier acknowledgement and leaves residents alone for camera-only alerts', () => {
+    const s0 = reducer(init(), { type: 'cameraFall', locationId: 'r101' });
+    const id = s0.alerts[0].id;
+    const sAck = reducer(s0, { type: 'ack', id });
+    const later = reducer(sAck, { type: 'tick', now: sAck.now + 5_000 });
 
-    const s2 = reducer(s1, { type: 'escalate', id: 'A-0412' });
-    const a2 = s2.alerts.find((a) => a.id === 'A-0412')!;
-    expect(a2.escalationStep).toBe(3);
-    expect(a2.timeline.at(-1)?.text).toContain('старша смяна');
-
-    const s3 = reducer(s2, { type: 'escalate', id: 'A-0412' });
-    const a3 = s3.alerts.find((a) => a.id === 'A-0412')!;
-    expect(a3.escalationStep).toBe(3);
-    expect(a3.timeline).toHaveLength(a2.timeline.length);
+    const s1 = reducer(later, { type: 'resolve', id, outcome: 'ok' });
+    const a = s1.alerts.find((x) => x.id === id)!;
+    expect(a.acknowledgedAt).toBe(sAck.now);
+    expect(a.resolvedAt).toBe(later.now);
+    expect(s1.residents.R01).toBe(later.residents.R01); // no resident attached, nothing to clear
   });
 
   it('cameraFall creates anonymous MEDIUM alert and enforces one open alert per room', () => {
@@ -85,42 +90,53 @@ describe('store reducer & state invariants', () => {
     const created = s1.alerts[0];
     expect(created.id).toBe('A-0415');
     expect(created.level).toBe('medium');
+    expect(created.state).toBe('open');
     expect(created.residentId).toBeUndefined(); // privacy invariant: camera cannot identify people
     expect(created.sources).toEqual(['camera']);
     expect(created.locationId).toBe('r101');
     expect(s1.nextAlertNo).toBe(416);
-    expect(s1.announcement).toContain('Стая 101');
+    expect(s1.announcement).toBe('Нова тревога, средно ниво: обитател на пода, Стая 101.');
 
     // Duplicate cameraFall in same room must be ignored
     const s2 = reducer(s1, { type: 'cameraFall', locationId: 'r101' });
     expect(s2).toBe(s1);
 
-    // Room that already has an open alert (r104 has A-0412) is also ignored
-    const s3 = reducer(s0, { type: 'cameraFall', locationId: 'r104' });
-    expect(s3).toBe(s0);
+    // Room that already has an open band alert is also ignored
+    const sBand = reducer(s0, { type: 'bandImpact', residentId: 'R02' });
+    expect(reducer(sBand, { type: 'cameraFall', locationId: 'r102' })).toBe(sBand);
+
+    // Once resolved, the room can raise a new alert
+    const sResolved = reducer(s1, { type: 'resolve', id: created.id, outcome: 'ok' });
+    const s3 = reducer(sResolved, { type: 'cameraFall', locationId: 'r101' });
+    expect(s3.alerts[0].id).toBe('A-0416');
   });
 
-  it('bandImpact creates MEDIUM alert in calm room, ignores disconnected band, and fuses with camera alert to HIGH', () => {
+  it('bandImpact creates MEDIUM alert, ignores disconnected band, and fuses with camera alert to HIGH', () => {
     const s0 = init();
 
     // Disconnected band R10 or unknown resident -> no-op
     expect(reducer(s0, { type: 'bandImpact', residentId: 'R10' })).toBe(s0);
     expect(reducer(s0, { type: 'bandImpact', residentId: 'R99' })).toBe(s0);
 
-    // Calm room r102 (R02) -> new MEDIUM band-only alert
+    // Calm room r102 (R02, has a camera) -> new MEDIUM band-only alert
     const sBandOnly = reducer(s0, { type: 'bandImpact', residentId: 'R02' });
     const bAlert = sBandOnly.alerts[0];
     expect(bAlert.level).toBe('medium');
     expect(bAlert.residentId).toBe('R02');
     expect(bAlert.sources).toEqual(['band']);
-    expect(bAlert.details.some((d) => d.includes('Камерата не вижда'))).toBe(true);
+    expect(bAlert.details).toContain('Камерата не вижда човек на пода.');
     expect(sBandOnly.residents.R02.override?.pulse).toBe(112);
 
-    // Second bandImpact in same room with resident already attached -> updates override, no duplicate alert
+    // Bathroom has no camera -> the card says so
+    const sBath = reducer(s0, { type: 'bandImpact', residentId: 'R06' });
+    expect(sBath.alerts[0]).toMatchObject({ locationId: 'bath', residentId: 'R06' });
+    expect(sBath.alerts[0].details).toContain('Само гривна – няма камера.');
+
+    // Second bandImpact in same room with resident already attached -> no duplicate alert
     const sBandDup = reducer(sBandOnly, { type: 'bandImpact', residentId: 'R02' });
     expect(sBandDup.alerts).toHaveLength(sBandOnly.alerts.length);
 
-    // Sensor fusion: cameraFall in r101 followed by bandImpact for R01 (in r101) -> upgrades to HIGH + attaches R01
+    // Sensor fusion: cameraFall in r101 followed by bandImpact for R01 (in r101) -> HIGH + R01 attached
     const sCam = reducer(s0, { type: 'cameraFall', locationId: 'r101' });
     const camId = sCam.alerts[0].id;
     const sFused = reducer(sCam, { type: 'bandImpact', residentId: 'R01' });
@@ -131,29 +147,92 @@ describe('store reducer & state invariants', () => {
     expect(fused.residentId).toBe('R01');
     expect(fused.sources).toEqual(['camera', 'band']);
     expect(fused.confidence).toBe(0.91);
-    expect(sFused.announcement).toContain('високо ниво');
+    expect(fused.timeline.at(-1)).toMatchObject({ emphasis: 'ВИСОКО' });
+    expect(sFused.announcement).toBe('Тревога повишена до високо ниво: вероятно падане, Стая 101.');
   });
 
-  it('tick appends vitals for connected bands and auto-escalates only unacknowledged open alerts', () => {
+  it('tick appends vitals for connected bands on schedule and never changes alerts', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    const s0 = init();
-    // Acknowledge A-0413 so we verify acknowledged alerts do NOT auto-escalate
-    const sAcked = reducer(s0, { type: 'ack', id: 'A-0413' });
-    const a412 = sAcked.alerts.find((a) => a.id === 'A-0412')!;
-    const a413 = sAcked.alerts.find((a) => a.id === 'A-0413')!;
+    const s0 = reducer(init(), { type: 'cameraFall', locationId: 'r101' });
 
-    // Jump past both escalateAt times and SAMPLE_MS
-    const futureNow = Math.max(a412.escalateAt, a413.escalateAt) + SAMPLE_MS * 2;
-    const sNext = reducer(sAcked, { type: 'tick', now: futureNow });
+    // Too soon after the last sample: nothing new
+    const sSoon = reducer(s0, { type: 'tick', now: s0.now + 1 });
+    expect(sSoon.vitals.R01).toBe(s0.vitals.R01);
 
+    const futureNow = s0.now + SAMPLE_MS * 2;
+    const sNext = reducer(s0, { type: 'tick', now: futureNow });
     expect(sNext.now).toBe(futureNow);
-    expect(sNext.vitals.R01).toHaveLength(HISTORY_LEN);
+    expect(sNext.vitals.R01).toHaveLength(HISTORY_LEN); // window stays capped
     expect(sNext.vitals.R01.at(-1)?.t).toBe(futureNow);
     expect(sNext.vitals.R10).toEqual([]); // disconnected stays empty
+    expect(sNext.residents.R01.band.battery).toBe(s0.residents.R01.band.battery);
 
-    // Open alert escalated from 1 -> 2; acknowledged alert stayed at 1
-    expect(sNext.alerts.find((a) => a.id === 'A-0412')!.escalationStep).toBe(2);
-    expect(sNext.alerts.find((a) => a.id === 'A-0413')!.escalationStep).toBe(1);
+    // No auto-escalation: an unacknowledged alert is left exactly as it was
+    expect(sNext.alerts).toBe(s0.alerts);
+  });
+
+  it('combinedFall opens a HIGH camera + band alert named by the band', () => {
+    const s0 = init();
+    const s1 = reducer(s0, { type: 'combinedFall', residentId: 'R12' }); // R12 is in the hall (camera)
+    const a = s1.alerts[0];
+    expect(a).toMatchObject({ level: 'high', residentId: 'R12', locationId: 'hall', state: 'open' });
+    expect(a.sources).toEqual(['camera', 'band']);
+    expect(s1.nextAlertNo).toBe(s0.nextAlertNo + 1);
+    expect(s1.announcement).toContain('високо');
+    expect(s1.residents.R12.override?.activity).toBe(0);
+
+    // A second trigger in the same room does not duplicate the alert.
+    const s2 = reducer(s1, { type: 'combinedFall', residentId: 'R12' });
+    expect(s2.alerts.filter((x) => x.state !== 'resolved' && x.locationId === 'hall')).toHaveLength(1);
+  });
+
+  it('combinedFall upgrades an open camera-only alert in the same room to HIGH', () => {
+    const s0 = reducer(init(), { type: 'cameraFall', locationId: 'hall' });
+    const camId = s0.alerts[0].id;
+    const s1 = reducer(s0, { type: 'combinedFall', residentId: 'R12' });
+    const a = s1.alerts.find((x) => x.id === camId)!;
+    expect(a).toMatchObject({ level: 'high', residentId: 'R12' });
+    expect(a.sources).toEqual(['camera', 'band']);
+    expect(s1.alerts).toHaveLength(s0.alerts.length);
+  });
+
+  it('combinedFall ignores residents without a band or outside camera rooms', () => {
+    const s0 = init();
+    expect(reducer(s0, { type: 'combinedFall', residentId: 'R10' })).toBe(s0); // band disconnected
+    const inBath = Object.values(s0.residents).find((r) => r.locationId === 'bath' && r.band.connected)!;
+    expect(reducer(s0, { type: 'combinedFall', residentId: inBath.id })).toBe(s0);
+  });
+
+  it('detectorFall opens one MEDIUM camera alert in the Hackathon Room per incident', () => {
+    const s0 = init();
+    const s1 = reducer(s0, { type: 'detectorFall' });
+    const a = s1.alerts[0];
+    expect(a).toMatchObject({
+      level: 'medium',
+      title: 'ULSIT Student has fallen in Hackathon Room',
+      locationId: 'hackathon',
+      sources: ['camera'],
+      state: 'open',
+    });
+    expect(a.residentId).toBeUndefined(); // a camera cannot say who it is
+    expect(s1.announcement).toBe('Нова тревога, средно ниво: ULSIT Student has fallen in Hackathon Room.');
+
+    // A repeated signal while the alert is still open does not stack up alerts
+    expect(reducer(s1, { type: 'detectorFall' })).toBe(s1);
+
+    // After it is resolved, the next fall raises a new one
+    const s2 = reducer(s1, { type: 'resolve', id: a.id, outcome: 'ok' });
+    expect(reducer(s2, { type: 'detectorFall' }).alerts[0].id).not.toBe(a.id);
+  });
+
+  it('detectorFall remembers every incident behind the open alert', () => {
+    const s1 = reducer(init(), { type: 'detectorFall', incident: 'b-1' });
+    expect(s1.alerts[0].detectorIncidents).toEqual(['b-1']);
+
+    // New fall while the card is still up: same card, incident added
+    const s2 = reducer(s1, { type: 'detectorFall', incident: 'b-3' });
+    expect(s2.alerts).toHaveLength(s1.alerts.length);
+    expect(s2.alerts[0].detectorIncidents).toEqual(['b-1', 'b-3']);
   });
 
   it('togglePrivacy and toggleChime flip booleans', () => {

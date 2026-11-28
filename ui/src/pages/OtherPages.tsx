@@ -68,11 +68,13 @@ export function HistoryPage() {
 
 /** Settings + demo controls to trigger scenarios live during the presentation. */
 export function SettingsPage() {
-  const { residents, alerts, privacy, chime, togglePrivacy, toggleChime, cameraFall, bandImpact } = useStore();
+  const { residents, alerts, chime, toggleChime, cameraFall, bandImpact, combinedFall } = useStore();
   const cameraRooms = locations.filter((l) => l.hasCamera);
   const [room, setRoom] = useState(cameraRooms[0].id);
   const bandResidents = Object.values(residents).filter((r) => r.band.connected);
   const [resident, setResident] = useState(bandResidents[0]?.id ?? '');
+  const comboResidents = bandResidents.filter((r) => locationById(r.locationId).hasCamera);
+  const [comboResident, setComboResident] = useState(comboResidents[0]?.id ?? '');
   const openCount = alerts.filter((a) => a.state !== 'resolved').sort(bySeverity).length;
 
   return (
@@ -82,9 +84,6 @@ export function SettingsPage() {
         <h2>Табло</h2>
         <label className="row">
           <input type="checkbox" checked={chime} onChange={toggleChime} /> Алармен сигнал до поемане на тревогата
-        </label>
-        <label className="row">
-          <input type="checkbox" checked={privacy} onChange={togglePrivacy} /> Поверителен режим (скрива инициалите)
         </label>
       </section>
 
@@ -113,6 +112,18 @@ export function SettingsPage() {
         <p className="small muted">
           Ако в същата стая вече има тревога от камерата, тя се повишава до ВИСОКО и получава името от гривната.
         </p>
+        <div className="row wrap">
+          <label htmlFor="combo">Камера и гривна засичат падане при</label>
+          <select id="combo" value={comboResident} onChange={(e) => setComboResident(e.target.value)}>
+            {comboResidents.map((r) => (
+              <option key={r.id} value={r.id}>{r.initials} ({r.id}) – {locationById(r.locationId).short}</option>
+            ))}
+          </select>
+          <button className="btn danger" onClick={() => combinedFall(comboResident)} disabled={!comboResident}>
+            Изпрати ВИСОКА тревога (камера + гривна)
+          </button>
+        </div>
+        <p className="small muted">Двата сензора потвърждават падането едновременно – тревогата е ВИСОКА веднага.</p>
       </section>
     </div>
   );

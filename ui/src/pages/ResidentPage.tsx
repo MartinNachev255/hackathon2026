@@ -5,7 +5,7 @@ import { locationHistory, residentEvents, staff } from '../data/mock';
 import { isOutside } from '../data/simulator';
 import { useStore } from '../data/store';
 import type { LocationHop, Range, Resident, ResidentEvent, VitalsSample } from '../data/types';
-import { LEVELS, locationById, residentName, residentStatus } from '../lib/alerts';
+import { LEVELS, isLowBattery, locationById, residentName, residentStatus } from '../lib/alerts';
 import { at, hhmm } from '../lib/time';
 
 export default function ResidentPage() {
@@ -37,7 +37,14 @@ export default function ResidentPage() {
           <h2>{name} {!privacy && `(${r.id})`} · {locationById(r.homeRoom).name}</h2>
           <p className="small muted">
             Отговорен служител: {responsible} · Гривна:{' '}
-            {r.band.connected ? `свързана, батерия ${r.band.battery} %` : 'свалена – няма сигнал'} · Сега: {loc.name}
+            {!r.band.connected ? (
+              'свалена – няма сигнал'
+            ) : isLowBattery(r) ? (
+              <strong className="val-alert">свързана, батерия {r.band.battery} % – ниска, заредете гривната</strong>
+            ) : (
+              `свързана, батерия ${r.band.battery} %`
+            )}{' '}
+            · Сега: {loc.name}
             {loc.beacon ? ` (${loc.beacon})` : ''}
           </p>
         </div>

@@ -35,6 +35,11 @@ export function alertSubject(a: Alert, residents: Record<string, Resident>, priv
 
 export const isOpen = (a: Alert) => a.state !== 'resolved';
 
+/** Wristband battery (%) at or below this needs charging. */
+export const LOW_BATTERY = 15;
+
+export const isLowBattery = (r: Resident) => r.band.connected && r.band.battery <= LOW_BATTERY;
+
 export function openAlerts(alerts: Alert[]): Alert[] {
   return alerts.filter(isOpen).sort(bySeverity);
 }
@@ -49,6 +54,8 @@ export function residentStatus(r: Resident, alerts: Alert[]): ResidentStatus {
   const alert = alerts.filter((a) => isOpen(a) && a.residentId === r.id).sort(bySeverity)[0];
   if (alert) return { level: alert.level, label: alert.title, alert };
   if (!r.band.connected) return { level: 'info', label: 'Гривната е свалена' };
+  // Not an alert, but shown as a status so it is seen on the map and in every list.
+  if (isLowBattery(r)) return { level: 'low', label: `Ниска батерия – ${r.band.battery} %` };
   return { level: 'norm', label: 'в обичайното' };
 }
 
