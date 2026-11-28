@@ -64,14 +64,10 @@
 .confidence.high, .countdown.high, .detail-time.high, .kv-val.high, .emph.high { color: var(--high); }
 .confidence.low, .countdown.low,
 .confidence.medium, .countdown.medium, .detail-time.medium, .kv-val.medium, .emph.medium { color: var(--medium-ink); }
-.esc-label { color: var(--ink-2); margin-top: 8px; }
 .countdown { font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.elapsed-label { margin-top: 8px; }
 .acked { margin-top: 8px; font-weight: 700; color: var(--norm); }
 
-.alerts-bottom { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; align-items: start; }
-.ladder { list-style: none; padding: 0; margin: 8px 0 12px; display: flex; justify-content: space-around; gap: 12px; text-align: center; }
-.ladder li { display: flex; flex-direction: column; align-items: center; gap: 8px; font-weight: 600; max-width: 130px; }
-.ladder-num { width: 40px; height: 40px; border-radius: 50%; background: var(--blue); color: #fff; display: grid; place-items: center; font-weight: 800; }
 
 /* ── Alert detail ───────────────────────────────────────── */
 .detail-head { display: grid; grid-template-columns: auto 1fr auto; gap: 24px; align-items: center; border: 2px solid var(--line); }
@@ -83,8 +79,6 @@
 .detail-subject a { font-weight: 700; }
 .detail-time { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
-.skeleton { width: 100%; height: auto; display: block; }
-.no-camera { background: var(--bg); border: 2px dashed var(--line); border-radius: 10px; padding: 34px 12px; text-align: center; color: var(--muted); }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 12px 0 0; align-items: baseline; }
 .kv dt { font-weight: 600; font-size: 13px; }
 .kv dd { margin: 0; text-align: right; }
@@ -128,7 +122,7 @@
 select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
 
 @media (max-width: 1200px) {
-  .map-layout, .alerts-bottom, .detail-grid, .resident-bottom { grid-template-columns: 1fr; }
+  .map-layout, .detail-grid, .resident-bottom { grid-template-columns: 1fr; }
   .vitals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {

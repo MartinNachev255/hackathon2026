@@ -83,17 +83,12 @@ export interface Alert {
   openedAt: number;
   /** When the person was first seen still / on the floor (for duration). */
   stillSince?: number;
-  torsoAngle?: number;
   state: AlertState;
   acknowledgedBy?: string;
   acknowledgedAt?: number;
   resolvedBy?: string;
   resolvedAt?: number;
   outcome?: Outcome;
-  /** 1 = on-duty nurse, 2 = second staff member, 3 = senior shift / doctor. */
-  escalationStep: 1 | 2 | 3;
-  /** When the next escalation step fires if nobody acknowledges. */
-  escalateAt: number;
   timeline: TimelineEntry[];
 }
 

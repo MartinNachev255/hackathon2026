@@ -5,13 +5,77 @@ import type { Alert, Location, LocationHop, Resident, ResidentEvent, Staff } fro
 
 export const CURRENT_STAFF_ID = 'S1';
 
+/**
+ * Edge-case demo: start with three people on the floor at once (HIGH camera + band, MEDIUM band
+ * only, MEDIUM camera only). Set to false to start with no open alerts.
+ */
+export const DEMO_STARTUP_FALLS = false;
+
+/** Three simultaneous falls, opened a few seconds apart just before the app started. */
+function startupFalls(): Alert[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'A-0412',
+      level: 'high',
+      title: 'Вероятно падане',
+      details: ['Камера: човек на пода.', 'Гривна: удар, последван от неподвижност.'],
+      residentId: 'R04',
+      locationId: 'r104',
+      sources: ['camera', 'band'],
+      confidence: 0.91,
+      openedAt: now - 40_000,
+      stillSince: now - 42_000,
+      state: 'open',
+      timeline: [
+        { t: now - 43_000, text: 'Гривна (R04): удар 3.1 g' },
+        { t: now - 42_000, text: 'Камера: обитател на пода' },
+        { t: now - 40_000, text: 'Ниво:', emphasis: 'ВИСОКО' },
+      ],
+    },
+    {
+      id: 'A-0413',
+      level: 'medium',
+      title: 'Удар без движение',
+      details: ['Удар, последван от неподвижност.', 'Само гривна – в банята няма камера.'],
+      residentId: 'R06',
+      locationId: 'bath',
+      sources: ['band'],
+      confidence: 0.68,
+      openedAt: now - 25_000,
+      stillSince: now - 27_000,
+      state: 'open',
+      timeline: [
+        { t: now - 27_000, text: 'Гривна (R06): удар 2.7 g' },
+        { t: now - 25_000, text: 'Ниво:', emphasis: 'СРЕДНО' },
+      ],
+    },
+    {
+      id: 'A-0414',
+      level: 'medium',
+      title: 'Обитател на пода',
+      details: ['Камера: човек на пода.', 'Камерата не разпознава кой е – проверете на място.'],
+      locationId: 'r108',
+      sources: ['camera'],
+      confidence: 0.74,
+      openedAt: now - 10_000,
+      stillSince: now - 12_000,
+      state: 'open',
+      timeline: [
+        { t: now - 20_000, text: 'Камера: подозрение за падане' },
+        { t: now - 12_000, text: 'Камера: обитател на пода' },
+        { t: now - 10_000, text: 'Ниво:', emphasis: 'СРЕДНО' },
+      ],
+    },
+  ];
+}
+
 export const staff: Staff[] = [
   { id: 'S1', name: 'Мария Георгиева', short: 'Мария Г.', initials: 'МГ', role: 'Дежурна сестра' },
   { id: 'S2', name: 'Елена Стоянова', short: 'Елена С.', initials: 'ЕС', role: 'Санитар' },
   { id: 'S3', name: 'д-р Николов', short: 'д-р Николов', initials: 'ДН', role: 'Дежурен лекар' },
 ];
 
-export const SHIFT = { name: 'Нощна смяна', from: '22:00', to: '06:00' };
 
 export const locations: Location[] = [
   ...[101, 102, 103, 104, 105, 106, 107, 108, 109, 110].map((n) => ({
@@ -57,19 +121,18 @@ export const residents: Resident[] = [
   r('R04', 'И.П.', 'r104', {
     baseline: { ...normal, pulse: { min: 64, max: 78 } },
     band: { connected: true, battery: 62 },
-    override: { pulse: 115, spo2: 95, temp: 34.1, activity: 0 },
+    ...(DEMO_STARTUP_FALLS ? { override: { pulse: 115, spo2: 95, activity: 0 } } : {}),
   }),
   r('R05', 'П.Г.', 'r105'),
   r('R06', 'С.Д.', 'r105', {
     locationId: 'bath',
     assignedTo: 'S2',
-    override: { pulse: 104, spo2: 94, temp: 34.0, activity: 0 },
+    ...(DEMO_STARTUP_FALLS ? { override: { pulse: 104, spo2: 94, activity: 0 } } : {}),
   }),
   r('R07', 'Н.К.', 'r106', {
     locationId: 'corridor',
     baseline: { pulse: { min: 60, max: 76 }, spo2: { min: 94, max: 98 }, temp: { min: 33.6, max: 34.8 } },
     band: { connected: true, battery: 81 },
-    override: { pulse: 92, activity: 0.7 },
   }),
   r('R08', 'Б.В.', 'r107'),
   r('R09', 'Р.И.', 'r108', { assignedTo: 'S2' }),
@@ -78,75 +141,8 @@ export const residents: Resident[] = [
   r('R12', 'Е.Т.', 'r110', { locationId: 'hall', assignedTo: 'S2' }),
 ];
 
-const ESC_STEP_MS = 120_000;
-
 export const alerts: Alert[] = [
-  {
-    id: 'A-0412',
-    level: 'high',
-    title: 'Вероятно падане',
-    details: ['Лежи на пода от 45 s.', 'Удар, последван от неподвижност.'],
-    residentId: 'R04',
-    locationId: 'r104',
-    sources: ['camera', 'band'],
-    confidence: 0.91,
-    openedAt: at('03:13:22'),
-    stillSince: at('03:13:22'),
-    torsoAngle: 78,
-    state: 'open',
-    escalationStep: 1,
-    escalateAt: at('03:13:22') + ESC_STEP_MS,
-    timeline: [
-      { t: at('03:13:20'), text: 'Гривна: удар 3.1 g' },
-      { t: at('03:13:21'), text: 'Камера: подозрение за падане' },
-      { t: at('03:13:31'), text: 'Камера: обитател на пода' },
-      { t: at('03:13:52'), text: 'Гривна: неподвижност 30 s' },
-      { t: at('03:13:52'), text: 'Ниво повишено до', emphasis: 'ВИСОКО' },
-      { t: at('03:14:00'), text: 'Известие до Мария Г.' },
-    ],
-  },
-  {
-    id: 'A-0413',
-    level: 'medium',
-    title: 'Удар без движение',
-    details: ['Удар, последван от неподвижност 34 s.', 'Само гривна – в банята няма камера.'],
-    residentId: 'R06',
-    locationId: 'bath',
-    sources: ['band'],
-    confidence: 0.68,
-    openedAt: at('03:13:26'),
-    stillSince: at('03:13:26'),
-    state: 'open',
-    escalationStep: 1,
-    escalateAt: at('03:13:26') + 5 * 60_000 + 6_000,
-    timeline: [
-      { t: at('03:13:26'), text: 'Гривна: удар 2.7 g' },
-      { t: at('03:13:56'), text: 'Гривна: неподвижност 30 s' },
-      { t: at('03:13:57'), text: 'Ниво:', emphasis: 'СРЕДНО' },
-      { t: at('03:13:58'), text: 'Известие до Мария Г.' },
-    ],
-  },
-  {
-    id: 'A-0414',
-    level: 'low',
-    title: 'Станал от леглото',
-    details: ['Станал от леглото в нощни часове.', 'Ходи по коридора от 03:09.'],
-    residentId: 'R07',
-    locationId: 'corridor',
-    sources: ['band'],
-    confidence: 0.83,
-    openedAt: at('03:09:00'),
-    state: 'open',
-    escalationStep: 1,
-    escalateAt: at('03:09:00') + 15 * 60_000,
-    timeline: [
-      { t: at('02:58:00'), text: 'Гривна: в леглото, Стая 106' },
-      { t: at('03:09:00'), text: 'Гривна: станал от леглото' },
-      { t: at('03:09:05'), text: 'Ниво:', emphasis: 'НИСКО' },
-      { t: at('03:10:00'), text: 'Маяк: Баня (обща)' },
-      { t: at('03:13:00'), text: 'Маяк: Коридор (К-2)' },
-    ],
-  },
+  ...(DEMO_STARTUP_FALLS ? startupFalls() : []),
   // ── Resolved earlier tonight ────────────────────────────────────────────────
   resolved('A-0408', 'low', 'Станал от леглото', 'r109', 'R10', ['band'], '23:32', 'ok', 'S1'),
   // Camera only: the camera cannot tell who it is, so no resident is attached.
@@ -184,8 +180,6 @@ function resolved(
     resolvedBy: by,
     resolvedAt: t,
     outcome,
-    escalationStep: 1,
-    escalateAt: t,
     timeline: [
       { t: t - 90_000, text: `${sources.includes('camera') ? 'Камера' : 'Гривна'}: ${title.toLowerCase()}` },
       { t: t - 60_000, text: 'Поето от служител' },

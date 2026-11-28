@@ -81,7 +81,7 @@ export function SettingsPage() {
       <section className="card settings">
         <h2>Табло</h2>
         <label className="row">
-          <input type="checkbox" checked={chime} onChange={toggleChime} /> Звуков сигнал до поемане на тревогата (ВИСОКО на 10 s, СРЕДНО на 30 s)
+          <input type="checkbox" checked={chime} onChange={toggleChime} /> Алармен сигнал до поемане на тревогата
         </label>
         <label className="row">
           <input type="checkbox" checked={privacy} onChange={togglePrivacy} /> Поверителен режим (скрива инициалите)
@@ -90,7 +90,7 @@ export function SettingsPage() {
 
       <section className="card settings">
         <h2>Демо сценарии</h2>
-        <p className="small muted">Симулират събития от камерите и гривните. Отворени тревоги в момента: {openCount}.</p>
+        <p className="small muted">Симулират събития от камерите и гривните. Текущи тревоги: {openCount}.</p>
         <div className="row wrap">
           <label htmlFor="room">Камера засича човек на пода в</label>
           <select id="room" value={room} onChange={(e) => setRoom(e.target.value)}>

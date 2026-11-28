@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { BandIcon, CameraIcon } from '../components/Icons';
 import { LevelPill } from '../components/Level';
 import { staff } from '../data/mock';
-import { ESCALATION_LADDER, OUTCOME_LABEL, useStore } from '../data/store';
+import { OUTCOME_LABEL, useStore } from '../data/store';
 import type { Alert, Outcome } from '../data/types';
 import { alertSubject, openAlerts, sourcesLabel } from '../lib/alerts';
 import { hhmm, mss } from '../lib/time';
@@ -20,24 +20,21 @@ export default function AlertsPage() {
     <div className="page">
       <h1 className="page-title">Тревоги – обзор</h1>
       <div className="tabs" role="tablist" aria-label="Тревоги">
-        <button role="tab" aria-selected={tab === 'open'} onClick={() => setTab('open')}>Отворени ({open.length})</button>
+        <button role="tab" aria-selected={tab === 'open'} onClick={() => setTab('open')}>Текущи ({open.length})</button>
         <button role="tab" aria-selected={tab === 'confirmed'} onClick={() => setTab('confirmed')}>Потвърдени тази нощ ({confirmed.length})</button>
         <button role="tab" aria-selected={tab === 'all'} onClick={() => setTab('all')}>Всички</button>
       </div>
 
       {tab !== 'confirmed' && (
-        <section aria-label="Отворени тревоги" className="alert-cards">
-          {open.length === 0 && <div className="card muted">Няма отворени тревоги.</div>}
+        <section aria-label="Текущи тревоги" className="alert-cards">
+          {open.length === 0 && <div className="card muted">Няма текущи тревоги.</div>}
           {open.map((a) => (
             <AlertCard key={a.id} a={a} />
           ))}
         </section>
       )}
 
-      <div className="alerts-bottom">
-        {tab !== 'open' || confirmed.length > 0 ? <ConfirmedList items={confirmed} /> : null}
-        {tab !== 'confirmed' && <EscalationLadder />}
-      </div>
+      {tab !== 'open' || confirmed.length > 0 ? <ConfirmedList items={confirmed} /> : null}
 
       <p className="slogan">Системата наблюдава, човек решава. Проверете обитателя.</p>
     </div>
@@ -46,7 +43,6 @@ export default function AlertsPage() {
 
 function AlertCard({ a }: { a: Alert }) {
   const { residents, privacy, now, ack } = useStore();
-  const next = ESCALATION_LADDER[a.escalationStep] as (typeof ESCALATION_LADDER)[number] | undefined;
   return (
     <article className={`card alert-card ${a.level}`} aria-labelledby={`t-${a.id}`}>
       <div className="alert-card-main">
@@ -69,15 +65,12 @@ function AlertCard({ a }: { a: Alert }) {
         {a.state === 'acknowledged' ? (
           <div className="acked">
             Пое: {staff.find((s) => s.id === a.acknowledgedBy)?.short}, {hhmm(a.acknowledgedAt!)}
-            <div className="small muted">Ескалацията е спряна</div>
           </div>
-        ) : next ? (
-          <>
-            <div className="small esc-label">Ескалация към<br /><strong>{next.label.toLowerCase()}</strong> след</div>
-            <div className={`countdown ${a.level}`} aria-live="off">{mss(a.escalateAt - now)}</div>
-          </>
         ) : (
-          <div className="small val-alert">Ескалирано до старша смяна / дежурен лекар</div>
+          <>
+            <div className="small muted elapsed-label">Отворена преди</div>
+            <div className={`countdown ${a.level}`} aria-live="off">{mss(now - a.openedAt)}</div>
+          </>
         )}
       </div>
       <div className="alert-card-actions">
@@ -119,23 +112,6 @@ function ConfirmedList({ items }: { items: Alert[] }) {
           ))}
         </tbody>
       </table>
-    </section>
-  );
-}
-
-function EscalationLadder() {
-  return (
-    <section className="card" aria-labelledby="ladder-title">
-      <h2 id="ladder-title">Ескалация на тревогите</h2>
-      <ol className="ladder">
-        {ESCALATION_LADDER.map((s) => (
-          <li key={s.step}>
-            <span className="ladder-num">{s.step}</span>
-            <span>{s.label}</span>
-          </li>
-        ))}
-      </ol>
-      <p className="small muted">Ако никой не поеме тревогата, тя преминава автоматично към следващото ниво.</p>
     </section>
   );
 }

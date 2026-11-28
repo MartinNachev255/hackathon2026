@@ -4,7 +4,7 @@ import type { Alert, Level, Location, Resident } from '../data/types';
 export const LEVELS: Record<Level, { label: string; hint: string }> = {
   norm: { label: 'НОРМА', hint: 'всичко е наред' },
   low: { label: 'НИСКО', hint: 'нужда от внимание' },
-  medium: { label: 'СРЕДНО', hint: 'ескалация към втори служител' },
+  medium: { label: 'СРЕДНО', hint: 'нужна проверка' },
   high: { label: 'ВИСОКО', hint: 'незабавна проверка' },
   info: { label: 'ИНФО', hint: 'неактивна гривна' },
 };

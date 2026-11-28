@@ -1,7 +1,7 @@
 import { NavLink, Link, Outlet } from 'react-router-dom';
-import { useEffect, useRef } from 'react';
-import { BellIcon, ChartIcon, GearIcon, MapIcon, MoonIcon, UserIcon } from '../components/Icons';
-import { CURRENT_STAFF_ID, SHIFT, staff } from '../data/mock';
+import FallAlarm from '../components/FallAlarm';
+import { BellIcon, ChartIcon, GearIcon, MapIcon, UserIcon } from '../components/Icons';
+import { CURRENT_STAFF_ID, staff } from '../data/mock';
 import { useStore } from '../data/store';
 import { openAlerts } from '../lib/alerts';
 import { hhmm } from '../lib/time';
@@ -19,7 +19,7 @@ export default function Layout() {
     <div className="app">
       <a href="#main" className="sr-only">Към съдържанието</a>
       <aside className="sidebar">
-        <div className="brand">СтражНощ</div>
+        <div className="brand">Opora</div>
         <nav className="nav" aria-label="Основна навигация">
           {NAV.map((n) => (
             <NavLink key={n.to} to={n.to} end={n.end}>
@@ -36,7 +36,7 @@ export default function Layout() {
         </main>
       </div>
       <Announcer />
-      <Chime />
+      <FallAlarm />
     </div>
   );
 }
@@ -47,13 +47,7 @@ function TopBar() {
   const open = openAlerts(alerts).length;
   return (
     <header className="topbar">
-      <div className="left">
-        <span className="shift-icon"><MoonIcon /></span>
-        <div>
-          <div className="title">{SHIFT.name}</div>
-          <div className="sub">{SHIFT.from} – {SHIFT.to}</div>
-        </div>
-      </div>
+      <div className="left" />
       <div className="clock" aria-label={`Час ${hhmm(now)}`}>
         <div className="time">{hhmm(now)}</div>
         <div className="sub">Сега</div>
@@ -66,9 +60,9 @@ function TopBar() {
             <div className="sub">{me.role}</div>
           </div>
         </div>
-        <Link to="/alerts" className="badge-open" aria-label={`Отворени тревоги: ${open}`}>
+        <Link to="/alerts" className="badge-open" aria-label={`Текущи тревоги: ${open}`}>
           <span className={`count ${open === 0 ? 'zero' : ''}`}>{open}</span>
-          <span className="label">Отворени</span>
+          <span className="label">Тревоги</span>
         </Link>
         <button className="toggle" aria-pressed={privacy} onClick={togglePrivacy} title="Скрива инициалите и показва само псевдонимни номера">
           Поверителен<br />режим
@@ -86,40 +80,4 @@ function Announcer() {
       {announcement}
     </div>
   );
-}
-
-/** Repeating chime until every medium/high alert is acknowledged (HIGH every 10 s, MEDIUM every 30 s). */
-function Chime() {
-  const { alerts, chime, now } = useStore();
-  const lastPlayed = useRef(0);
-  const ctx = useRef<AudioContext | null>(null);
-
-  const pending = alerts.filter((a) => a.state === 'open' && (a.level === 'high' || a.level === 'medium'));
-  const interval = pending.some((a) => a.level === 'high') ? 10_000 : 30_000;
-
-  useEffect(() => {
-    if (!chime || pending.length === 0) return;
-    if (now - lastPlayed.current < interval) return;
-    lastPlayed.current = now;
-    try {
-      ctx.current ??= new AudioContext();
-      const ac = ctx.current;
-      if (ac.state === 'suspended') void ac.resume(); // needs a prior user gesture
-      [0, 0.25].forEach((delay, i) => {
-        const osc = ac.createOscillator();
-        const gain = ac.createGain();
-        osc.frequency.value = i === 0 ? 880 : 660;
-        gain.gain.setValueAtTime(0.0001, ac.currentTime + delay);
-        gain.gain.exponentialRampToValueAtTime(0.2, ac.currentTime + delay + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + delay + 0.22);
-        osc.connect(gain).connect(ac.destination);
-        osc.start(ac.currentTime + delay);
-        osc.stop(ac.currentTime + delay + 0.25);
-      });
-    } catch {
-      /* audio unavailable – visual alerting still works */
-    }
-  }, [now, chime, pending.length, interval]);
-
-  return null;
 }

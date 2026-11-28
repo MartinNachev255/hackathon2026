@@ -24,15 +24,18 @@ export type Action =
   | { type: 'tick'; now: number }
   | { type: 'ack'; id: string }
   | { type: 'resolve'; id: string; outcome: Outcome }
-  | { type: 'escalate'; id: string }
   | { type: 'cameraFall'; locationId: string }
   | { type: 'bandImpact'; residentId: string }
   | { type: 'togglePrivacy' }
   | { type: 'toggleChime' };
 
+<<<<<<< Updated upstream
 export const ESC_STEP_MS = 120_000;
 
 export function init(): State {
+=======
+function init(): State {
+>>>>>>> Stashed changes
   const now = demoNow();
   const residents = Object.fromEntries(mock.residents.map((r) => [r.id, r]));
   const vitals = Object.fromEntries(mock.residents.map((r) => [r.id, seedHistory(r, now)]));
@@ -68,12 +71,7 @@ export function reducer(s: State, action: Action): State {
           residents[r.id] = { ...r, band: { ...r.band, battery: r.band.battery - 1 } };
         }
       }
-      // Unacknowledged alerts climb the escalation ladder.
-      const alerts = s.alerts.map((a) => {
-        if (a.state !== 'open' || a.escalationStep >= 3 || now < a.escalateAt) return a;
-        return escalated(a, now);
-      });
-      return { ...s, now, vitals, residents, alerts };
+      return { ...s, now, vitals, residents };
     }
 
     case 'ack':
@@ -116,9 +114,6 @@ export function reducer(s: State, action: Action): State {
       };
     }
 
-    case 'escalate':
-      return { ...s, alerts: updateAlert(s, action.id, (a) => (a.escalationStep >= 3 ? a : escalated(a, s.now))) };
-
     case 'cameraFall': {
       const existing = openAlertAt(s, action.locationId);
       if (existing) return s;
@@ -133,10 +128,7 @@ export function reducer(s: State, action: Action): State {
         confidence: 0.74,
         openedAt: s.now,
         stillSince: s.now,
-        torsoAngle: 72,
         state: 'open',
-        escalationStep: 1,
-        escalateAt: s.now + ESC_STEP_MS,
         timeline: [
           { t: s.now - 10_000, text: 'Камера: подозрение за падане' },
           { t: s.now, text: 'Камера: обитател на пода' },
@@ -195,8 +187,6 @@ export function reducer(s: State, action: Action): State {
         openedAt: s.now,
         stillSince: s.now,
         state: 'open',
-        escalationStep: 1,
-        escalateAt: s.now + ESC_STEP_MS,
         timeline: [
           { t: s.now, text: 'Гривна: удар 2.8 g' },
           { t: s.now, text: 'Ниво:', emphasis: 'СРЕДНО' },
@@ -218,16 +208,6 @@ export function reducer(s: State, action: Action): State {
   }
 }
 
-function escalated(a: Alert, now: number): Alert {
-  const step = (a.escalationStep + 1) as 2 | 3;
-  return {
-    ...a,
-    escalationStep: step,
-    escalateAt: now + ESC_STEP_MS,
-    timeline: [...a.timeline, { t: now, text: `Ескалация към ${ESCALATION_LADDER[step - 1].label.toLowerCase()}` }],
-  };
-}
-
 function openAlertAt(s: State, locationId: string) {
   return s.alerts.find((a) => a.state !== 'resolved' && a.locationId === locationId);
 }
@@ -238,18 +218,11 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   false_alarm: 'Фалшива тревога',
 };
 
-export const ESCALATION_LADDER: { step: number; label: string }[] = [
-  { step: 1, label: 'Дежурна' },
-  { step: 2, label: 'Втори служител' },
-  { step: 3, label: 'Старша смяна / дежурен лекар' },
-];
-
 // ── Context ────────────────────────────────────────────────────────────────────
 
 interface Store extends State {
   ack: (id: string) => void;
   resolve: (id: string, outcome: Outcome) => void;
-  escalate: (id: string) => void;
   cameraFall: (locationId: string) => void;
   bandImpact: (residentId: string) => void;
   togglePrivacy: () => void;
@@ -271,7 +244,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...state,
       ack: (id) => dispatch({ type: 'ack', id }),
       resolve: (id, outcome) => dispatch({ type: 'resolve', id, outcome }),
-      escalate: (id) => dispatch({ type: 'escalate', id }),
       cameraFall: (locationId) => dispatch({ type: 'cameraFall', locationId }),
       bandImpact: (residentId) => dispatch({ type: 'bandImpact', residentId }),
       togglePrivacy: () => dispatch({ type: 'togglePrivacy' }),

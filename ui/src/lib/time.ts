@@ -1,20 +1,20 @@
+/** The app clock is the device's own clock. */
+export function demoNow(): number {
+  return Date.now();
+}
+
 /**
- * Demo clock. The design is frozen at 03:14 on a night shift, so the app starts its own
- * clock at 03:14:00 and lets it run in real time from there.
+ * Anchor for the seeded "earlier tonight" mock history: the most recent 03:14 that has already
+ * passed, so all of it lies in the past whatever time the device shows.
  */
 const DEMO_START = (() => {
   const d = new Date();
   d.setHours(3, 14, 0, 0);
+  if (d.getTime() > Date.now()) d.setDate(d.getDate() - 1);
   return d.getTime();
 })();
 
-const offset = DEMO_START - Date.now();
-
-export function demoNow(): number {
-  return Date.now() + offset;
-}
-
-/** Demo-day timestamp for "HH:MM[:SS]". Evening times (≥ 12:00) belong to the previous day. */
+/** Mock-history timestamp for "HH:MM[:SS]". Evening times (≥ 12:00) belong to the night before. */
 export function at(hms: string): number {
   const [h, m, s = 0] = hms.split(':').map(Number);
   const d = new Date(DEMO_START);

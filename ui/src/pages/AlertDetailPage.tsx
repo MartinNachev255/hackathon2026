@@ -2,14 +2,14 @@ import { Link, useParams } from 'react-router-dom';
 import { LevelPill } from '../components/Level';
 import { staff } from '../data/mock';
 import { isOutside } from '../data/simulator';
-import { ESCALATION_LADDER, OUTCOME_LABEL, useStore } from '../data/store';
+import { OUTCOME_LABEL, useStore } from '../data/store';
 import type { Alert } from '../data/types';
 import { locationById, residentName, sourcesLabel } from '../lib/alerts';
 import { hhmm, hhmmss, mss } from '../lib/time';
 
 export default function AlertDetailPage() {
   const { id } = useParams();
-  const { alerts, residents, privacy, now, ack, resolve, escalate } = useStore();
+  const { alerts, residents, privacy, now, ack, resolve } = useStore();
   const a = alerts.find((x) => x.id === id);
 
   if (!a)
@@ -52,26 +52,12 @@ export default function AlertDetailPage() {
       </section>
 
       <div className="detail-grid">
-        <section className="card" aria-labelledby="pv-title">
-          <h2 id="pv-title">Изглед за поверителност</h2>
-          {a.sources.includes('camera') ? (
-            <>
-              <Skeleton />
-              <p className="small muted">Само ключови точки. Без видео.</p>
-            </>
-          ) : (
-            <div className="no-camera">Няма камера в помещението.<br />Данни само от гривната.</div>
-          )}
+        <section className="card" aria-labelledby="sensors-title">
+          <h2 id="sensors-title">Какво засякоха сензорите</h2>
           <dl className="kv">
-            {a.torsoAngle !== undefined && (
-              <>
-                <dt>Наклон на торса</dt>
-                <dd className={`kv-val ${a.level}`}>{a.torsoAngle}°</dd>
-              </>
-            )}
             {a.stillSince !== undefined && (
               <>
-                <dt>Продължителност</dt>
+                <dt>Без движение от</dt>
                 <dd className={`kv-val ${a.level}`}>{Math.round((end - a.stillSince) / 1000)} s</dd>
               </>
             )}
@@ -114,15 +100,13 @@ export default function AlertDetailPage() {
             <div className="row">
               <h2 id="act-title" style={{ margin: 0 }}>Потвърждението е задължително</h2>
               <span className="spacer" />
-              <EscalationStatus a={a} now={now} />
+              <AlertStatus a={a} now={now} />
             </div>
             <div className="action-buttons">
               {a.state === 'open' && <button className="btn" onClick={() => ack(a.id)}>Отивам</button>}
               <button className="btn ok" onClick={() => resolve(a.id, 'ok')}>{OUTCOME_LABEL.ok}</button>
               <button className="btn help" onClick={() => resolve(a.id, 'needed_help')}>{OUTCOME_LABEL.needed_help}</button>
-              <button className="btn false" onClick={() => resolve(a.id, 'false_alarm')}>{OUTCOME_LABEL.false_alarm}</button>
-              <button className="btn ghost" onClick={() => escalate(a.id)} disabled={a.escalationStep >= 3}>Ескалирай сега</button>
-            </div>
+              <button className="btn false" onClick={() => resolve(a.id, 'false_alarm')}>{OUTCOME_LABEL.false_alarm}</button>            </div>
           </>
         )}
       </section>
@@ -130,15 +114,12 @@ export default function AlertDetailPage() {
   );
 }
 
-function EscalationStatus({ a, now }: { a: Alert; now: number }) {
+function AlertStatus({ a, now }: { a: Alert; now: number }) {
   if (a.state === 'acknowledged')
-    return <span className="small">Пое: {staff.find((s) => s.id === a.acknowledgedBy)?.short} · ескалацията е спряна</span>;
-  const current = ESCALATION_LADDER[a.escalationStep - 1];
-  const next = ESCALATION_LADDER[a.escalationStep] as (typeof ESCALATION_LADDER)[number] | undefined;
+    return <span className="small">Пое: {staff.find((s) => s.id === a.acknowledgedBy)?.short} в {hhmm(a.acknowledgedAt!)}</span>;
   return (
     <span className="small">
-      Ниво {a.escalationStep}: {current.label}
-      {next && <> · към „{next.label}“ след <strong>{mss(a.escalateAt - now)}</strong></>}
+      Отворена преди <strong>{mss(now - a.openedAt)}</strong> · никой не я е поел
     </span>
   );
 }
@@ -168,29 +149,5 @@ function CurrentVitals({ residentId }: { residentId: string }) {
       <dt>Местоположение</dt>
       <dd>{locationById(r.locationId).beacon}</dd>
     </dl>
-  );
-}
-
-/** Keypoint-only privacy view: a stick figure lying on the floor. No video is ever shown. */
-function Skeleton() {
-  const pts = {
-    head: [62, 96], neck: [82, 100], lsh: [84, 92], rsh: [84, 110], lel: [98, 82], rel: [100, 122],
-    lwr: [112, 76], rwr: [116, 128], hip: [140, 104], lhip: [140, 96], rhip: [140, 112],
-    lkn: [172, 90], rkn: [172, 116], lan: [204, 92], ran: [204, 120],
-  } as const;
-  const bones: [keyof typeof pts, keyof typeof pts][] = [
-    ['neck', 'hip'], ['lsh', 'rsh'], ['lsh', 'lel'], ['lel', 'lwr'], ['rsh', 'rel'], ['rel', 'rwr'],
-    ['lhip', 'rhip'], ['lhip', 'lkn'], ['lkn', 'lan'], ['rhip', 'rkn'], ['rkn', 'ran'],
-  ];
-  return (
-    <svg viewBox="0 0 260 150" className="skeleton" role="img" aria-label="Схема от ключови точки: човек, легнал на пода">
-      <rect x="0" y="0" width="260" height="150" rx="10" fill="var(--navy)" />
-      <line x1="10" y1="138" x2="250" y2="138" stroke="#3b5582" strokeDasharray="4 4" />
-      {bones.map(([a, b]) => (
-        <line key={a + b} x1={pts[a][0]} y1={pts[a][1]} x2={pts[b][0]} y2={pts[b][1]} stroke="#8fb3ff" strokeWidth="3" strokeLinecap="round" />
-      ))}
-      <circle cx={pts.head[0]} cy={pts.head[1]} r="11" fill="none" stroke="#8fb3ff" strokeWidth="3" />
-      {Object.entries(pts).map(([k, [x, y]]) => (k === 'head' ? null : <circle key={k} cx={x} cy={y} r="3.5" fill="#fff" />))}
-    </svg>
   );
 }
