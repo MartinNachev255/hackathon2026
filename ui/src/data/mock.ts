@@ -89,6 +89,8 @@ export const locations: Location[] = [
   { id: 'corridor', name: 'Коридор', short: 'Коридор', beacon: 'маяк К-2', hasCamera: true },
   { id: 'hall', name: 'Обща зала', short: 'Обща зала', beacon: 'маяк Обща зала', hasCamera: true },
   { id: 'nurse', name: 'Сестринска стая', short: 'Сестринска', beacon: 'маяк Сестринска', hasCamera: false },
+  // Watched by the real YOLO fall detector (see data/detector.ts).
+  { id: 'hackathon', name: 'Hackathon Room', short: 'Hackathon Room', hasCamera: true },
 ];
 
 const normal = {

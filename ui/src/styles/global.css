@@ -82,11 +82,6 @@ a { color: inherit; }
 }
 .badge-open .count.zero { background: var(--norm); }
 .badge-open .label { font-size: 11px; color: var(--high); font-weight: 600; }
-.toggle {
-  border: 1px solid var(--line); background: var(--info-bg); color: var(--info); font-weight: 700;
-  font-size: 12px; padding: 7px 12px; border-radius: 8px; line-height: 1.15; text-transform: uppercase;
-}
-.toggle[aria-pressed='true'] { background: var(--navy); color: #fff; border-color: var(--navy); }
 
 .page { padding: 22px 28px 32px; display: flex; flex-direction: column; gap: 18px; }
 .page-title { font-size: 28px; font-weight: 800; }
@@ -164,7 +159,7 @@ a { color: inherit; }
   position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center;
   padding: 16px; background: rgba(163, 25, 58, 0.55); animation: alarm-pulse 1s ease-in-out infinite;
 }
-.alarm-backdrop.medium { background: rgba(163, 25, 58, 0.4); }
+.alarm-backdrop.medium { background: rgba(15, 27, 45, 0.28); animation: none; }
 @keyframes alarm-pulse {
   0%, 100% { background-color: rgba(163, 25, 58, 0.35); }
   50% { background-color: rgba(163, 25, 58, 0.75); }
@@ -174,7 +169,10 @@ a { color: inherit; }
   border: 6px solid var(--high); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
   animation: alarm-pop 0.25s ease-out;
 }
-.alarm-card.medium { border-color: var(--medium); }
+.alarm-card.medium {
+  width: min(480px, 100%); padding: 20px 24px; border-width: 4px; border-color: var(--medium);
+  background: linear-gradient(var(--medium-bg), var(--card) 90px);
+}
 @keyframes alarm-pop { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 .alarm-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .alarm-icon {
@@ -183,17 +181,35 @@ a { color: inherit; }
   animation: alarm-blink 0.6s steps(2, start) infinite;
 }
 @keyframes alarm-blink { to { visibility: hidden; } }
+.alarm-card.medium .alarm-icon {
+  width: 36px; height: 36px; font-size: 18px; background: var(--medium); color: var(--medium-ink); animation: none;
+}
 .alarm-pill { font-size: 15px; }
 .alarm-time { margin-left: auto; color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: 600; }
-.alarm-title { margin: 16px 0 6px; font-size: 30px; line-height: 1.15; color: var(--high); }
-.alarm-card.medium .alarm-title { color: var(--ink); }
+.alarm-title { margin: 16px 0 6px; font-size: 32px; line-height: 1.15; color: var(--high); text-transform: uppercase; letter-spacing: 0.02em; }
+.alarm-card.medium .alarm-title { margin-top: 12px; font-size: 24px; color: var(--medium-ink); text-transform: none; letter-spacing: 0; }
 .alarm-subject { margin: 0; font-size: 22px; font-weight: 800; }
 .alarm-loc { margin: 2px 0 6px; font-size: 18px; }
+.alarm-card.medium .alarm-subject { font-size: 19px; }
+.alarm-card.medium .alarm-loc { font-size: 16px; }
+.alarm-sensors { display: flex; gap: 8px; list-style: none; margin: 10px 0 0; padding: 0; }
+.alarm-sensors li {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  font-weight: 700; font-size: 14px; border: 1px solid var(--line);
+}
+.alarm-sensors .hit { background: var(--high-bg); color: var(--high); border-color: var(--high); }
+.alarm-card.medium .alarm-sensors .hit { background: var(--medium-bg); color: var(--medium-ink); border-color: var(--medium); }
+.alarm-sensors .miss { color: var(--muted); background: var(--bg); }
+.alarm-hint { margin: 8px 0 0; }
 .alarm-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
 .alarm-actions .btn { font-size: 18px; padding: 14px 22px; }
 .alarm-go { flex: 1 1 200px; font-size: 22px !important; }
+.alarm-go.warn { background: var(--medium); color: var(--medium-ink); }
+.alarm-card.medium .alarm-actions .btn { font-size: 16px; padding: 11px 18px; }
+.alarm-card.medium .alarm-go { font-size: 18px !important; }
 .alarm-more { margin: 14px 0 0; font-weight: 700; color: var(--high); }
+.alarm-card.medium .alarm-more { color: var(--medium-ink); }
 @media (prefers-reduced-motion: reduce) {
   .alarm-backdrop, .alarm-card, .alarm-icon { animation: none; }
-  .alarm-backdrop { background: rgba(163, 25, 58, 0.6); }
+  .alarm-backdrop.high { background: rgba(163, 25, 58, 0.6); }
 }

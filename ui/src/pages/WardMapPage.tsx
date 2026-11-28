@@ -20,7 +20,7 @@ const PLAN: { id?: string; col: string; row: number; kind?: 'corridor' | 'servic
   { id: 'bath', col: '6 / span 2', row: 1, kind: 'service' },
   { col: '1', row: 2 },
   { id: 'corridor', col: '2 / span 5', row: 2, kind: 'corridor' },
-  { col: '7', row: 2 },
+  { id: 'hackathon', col: '7', row: 2 },
   { id: 'hall', col: '1', row: 3 },
   { id: 'r106', col: '2', row: 3 },
   { id: 'r107', col: '3', row: 3 },

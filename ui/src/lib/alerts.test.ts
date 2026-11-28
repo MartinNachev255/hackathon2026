@@ -38,8 +38,6 @@ const makeAlert = (overrides: Partial<Alert> = {}): Alert => ({
   confidence: 0.7,
   openedAt: 1000,
   state: 'open',
-  escalationStep: 1,
-  escalateAt: 121_000,
   timeline: [],
   ...overrides,
 });

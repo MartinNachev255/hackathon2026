@@ -4,6 +4,7 @@ import { useStore } from '../data/store';
 import type { Alert } from '../data/types';
 import { alertSubject, bySeverity, locationById, sourcesLabel } from '../lib/alerts';
 import { hhmmss, mss } from '../lib/time';
+import { BandIcon, CameraIcon } from './Icons';
 import { LevelPill } from './Level';
 
 /** Alerts that demand someone go and check: a person on the floor / impact without movement. */
@@ -17,9 +18,11 @@ const NEXT_POPUP_DELAY_MS = 15_000;
 const REMIND_AFTER_MS = 30_000;
 
 /**
- * Hard-to-miss alarm for falls: a modal popup over a pulsing red screen, a continuous siren and a
- * flashing tab title. Any button on the popup closes it and stops the siren; an alert that is
- * still unacknowledged pops up (and sounds) again after REMIND_AFTER_MS.
+ * Hard-to-miss alarm for falls, with two clearly different looks:
+ * - HIGH (camera + band agree): modal over a pulsing red screen, blinking icon, fast loud siren.
+ * - MEDIUM (one sensor only): amber card over a lightly dimmed page, steady icon, soft slow tone.
+ * Any button on the popup closes it and stops the sound; an alert that is still unacknowledged
+ * pops up (and sounds) again after REMIND_AFTER_MS. The tab title flashes for both.
  */
 export default function FallAlarm() {
   const { alerts, residents, privacy, now, chime, ack } = useStore();
@@ -60,6 +63,10 @@ export default function FallAlarm() {
     navigate(`/alerts/${shown.id}`);
   };
 
+  const high = shown.level === 'high';
+  const cam = shown.sources.includes('camera');
+  const band = shown.sources.includes('band');
+
   return (
     <div className={`alarm-backdrop ${shown.level}`} onKeyDown={(e) => e.key === 'Escape' && close()}>
       <div
@@ -70,20 +77,28 @@ export default function FallAlarm() {
         aria-describedby="alarm-desc"
       >
         <div className="alarm-head">
-          <span className="alarm-icon" aria-hidden="true">!</span>
+          <span className="alarm-icon" aria-hidden="true">{high ? '!' : '▲'}</span>
           <LevelPill level={shown.level} className="alarm-pill" />
           <span className="alarm-time">{hhmmss(shown.openedAt)} · преди {mss(now - shown.openedAt)}</span>
         </div>
         <h2 id="alarm-title" className="alarm-title">
-          ПАДАНЕ – {shown.title}
+          {shown.title}
         </h2>
         <div id="alarm-desc">
           <p className="alarm-subject">{alertSubject(shown, residents, privacy)}</p>
           <p className="alarm-loc">{locationById(shown.locationId).name}</p>
-          <p className="small muted">{sourcesLabel(shown)}</p>
+          <ul className="alarm-sensors" aria-label={sourcesLabel(shown)}>
+            <li className={cam ? 'hit' : 'miss'}>
+              <CameraIcon /> Камера {cam ? '✓' : '–'}
+            </li>
+            <li className={band ? 'hit' : 'miss'}>
+              <BandIcon /> Гривна {band ? '✓' : '–'}
+            </li>
+          </ul>
+          {!high && <p className="small muted alarm-hint">Само един сензор – проверете на място.</p>}
         </div>
         <div className="alarm-actions">
-          <button ref={primary} className="btn danger alarm-go" onClick={go}>Отивам</button>
+          <button ref={primary} className={`btn alarm-go ${high ? 'danger' : 'warn'}`} onClick={go}>Отивам</button>
           <button className="btn outline" onClick={open}>Отвори</button>
           <button className="btn ghost" onClick={close}>Скрий</button>
         </div>
@@ -99,14 +114,18 @@ interface Siren {
   out: GainNode;
 }
 
-const SIREN_VOLUME = 0.12;
-/** Sweep speed (Hz): faster wail while any HIGH alert is pending. */
-const sweepRate = (high: boolean) => (high ? 1.4 : 0.8);
+/** HIGH: harsh, fast wail. MEDIUM: rounder, slower wail – still clearly audible. */
+const sirenVolume = (high: boolean) => (high ? 0.12 : 0.1);
+const sirenWave = (high: boolean): OscillatorType => (high ? 'sawtooth' : 'triangle');
+const sweepRate = (high: boolean) => (high ? 1.4 : 0.6);
 
-/** Continuous, gap-free siren (650 ↔ 1300 Hz sweep) for as long as `active` is true. */
+/**
+ * Continuous, gap-free siren (650 ↔ 1300 Hz sweep) for as long as `active` is true. A level
+ * change (e.g. camera alert upgraded to HIGH) cross-fades to a freshly built siren rather than
+ * re-automating the running one, which keeps the gain timeline simple in every browser.
+ */
 function useSiren(active: boolean, high: boolean) {
   const ctx = useRef<AudioContext | null>(null);
-  const siren = useRef<Siren | null>(null);
 
   // Browsers keep audio suspended until the user interacts with the page.
   useEffect(() => {
@@ -136,7 +155,7 @@ function useSiren(active: boolean, high: boolean) {
       const t = ac.currentTime;
 
       const osc = ac.createOscillator();
-      osc.type = 'sawtooth';
+      osc.type = sirenWave(high);
       osc.frequency.value = 975;
 
       const lfo = ac.createOscillator();
@@ -147,36 +166,26 @@ function useSiren(active: boolean, high: boolean) {
       lfo.connect(depth).connect(osc.frequency);
 
       const out = ac.createGain();
-      out.gain.setValueAtTime(0.0001, t);
-      out.gain.exponentialRampToValueAtTime(SIREN_VOLUME, t + 0.05);
+      out.gain.setValueAtTime(0, t);
+      out.gain.linearRampToValueAtTime(sirenVolume(high), t + 0.05);
       osc.connect(out).connect(ac.destination);
 
       osc.start(t);
       lfo.start(t);
       s = { osc, lfo, out };
-      siren.current = s;
     } catch {
       return; /* audio unavailable – the popup still shows */
     }
 
     return () => {
-      const ac = ctx.current!;
-      const t = ac.currentTime;
+      const t = ctx.current!.currentTime;
       s.out.gain.cancelScheduledValues(t);
-      s.out.gain.setValueAtTime(s.out.gain.value, t);
-      s.out.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-      s.osc.stop(t + 0.16);
-      s.lfo.stop(t + 0.16);
+      s.out.gain.setTargetAtTime(0, t, 0.03);
+      s.osc.stop(t + 0.2);
+      s.lfo.stop(t + 0.2);
       s.osc.onended = () => s.out.disconnect();
-      if (siren.current === s) siren.current = null;
     };
-  }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // A camera alert upgraded to HIGH speeds up the running siren without restarting it.
-  useEffect(() => {
-    const s = siren.current;
-    if (s && ctx.current) s.lfo.frequency.setTargetAtTime(sweepRate(high), ctx.current.currentTime, 0.1);
-  }, [high]);
+  }, [active, high]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** Flash the browser tab title so the alarm is visible even from another tab. */

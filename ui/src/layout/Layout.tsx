@@ -42,7 +42,7 @@ export default function Layout() {
 }
 
 function TopBar() {
-  const { now, alerts, privacy, togglePrivacy } = useStore();
+  const { now, alerts } = useStore();
   const me = staff.find((s) => s.id === CURRENT_STAFF_ID)!;
   const open = openAlerts(alerts).length;
   return (
@@ -64,9 +64,6 @@ function TopBar() {
           <span className={`count ${open === 0 ? 'zero' : ''}`}>{open}</span>
           <span className="label">Тревоги</span>
         </Link>
-        <button className="toggle" aria-pressed={privacy} onClick={togglePrivacy} title="Скрива инициалите и показва само псевдонимни номера">
-          Поверителен<br />режим
-        </button>
       </div>
     </header>
   );

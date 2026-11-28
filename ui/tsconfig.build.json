@@ -1,0 +1,6 @@
+{
+  // Production build: type-check app code only. Tests are checked by `npm test` (vitest),
+  // so a broken test never blocks building the Docker image.
+  "extends": "./tsconfig.json",
+  "exclude": ["src/test", "src/**/*.test.ts", "src/**/*.test.tsx"]
+}
