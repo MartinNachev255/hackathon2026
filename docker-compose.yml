@@ -1,0 +1,7 @@
+services:
+  ui:
+    build: ./ui
+    container_name: strazhnosht-ui
+    ports:
+      - "8080:80"
+    restart: unless-stopped
