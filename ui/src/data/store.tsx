@@ -9,7 +9,7 @@ import type { Alert, Outcome, Resident, VitalsSample } from './types';
  * the actions the station screen can take. Replace with REST/WebSocket calls once the server exists.
  */
 
-interface State {
+export interface State {
   now: number;
   residents: Record<string, Resident>;
   vitals: Record<string, VitalsSample[]>;
@@ -20,7 +20,7 @@ interface State {
   nextAlertNo: number;
 }
 
-type Action =
+export type Action =
   | { type: 'tick'; now: number }
   | { type: 'ack'; id: string }
   | { type: 'resolve'; id: string; outcome: Outcome }
@@ -30,9 +30,9 @@ type Action =
   | { type: 'togglePrivacy' }
   | { type: 'toggleChime' };
 
-const ESC_STEP_MS = 120_000;
+export const ESC_STEP_MS = 120_000;
 
-function init(): State {
+export function init(): State {
   const now = demoNow();
   const residents = Object.fromEntries(mock.residents.map((r) => [r.id, r]));
   const vitals = Object.fromEntries(mock.residents.map((r) => [r.id, seedHistory(r, now)]));
@@ -51,7 +51,7 @@ function init(): State {
 const updateAlert = (s: State, id: string, fn: (a: Alert) => Alert): Alert[] =>
   s.alerts.map((a) => (a.id === id ? fn(a) : a));
 
-function reducer(s: State, action: Action): State {
+export function reducer(s: State, action: Action): State {
   switch (action.type) {
     case 'tick': {
       const now = action.now;
