@@ -1,0 +1,39 @@
+# Vision agent (MediaPipe Pose, single person) — all thresholds live here.
+# Coordinates are normalised: y = 0 is the top of the frame, y = 1 the bottom,
+# so a falling person's hip-centre y INCREASES.
+
+room_id: room-1
+camera: 0
+model: models/pose_landmarker_full.task
+
+# Active profile; override on the command line with --profile demo
+profile: default
+
+smoothing_window: 5        # frames in the keypoint moving average
+min_visibility: 0.5        # keypoints below this are ignored
+
+fall_suspected:
+  hip_drop: 0.25           # hip-centre y must increase by more than this...
+  window_s: 1.0            # ...within this many seconds
+  torso_angle_deg: 60      # and torso must be more than this from vertical
+
+person_on_floor:
+  torso_angle_deg: 60      # torso must stay more than this from vertical
+  hold_s: 10               # for at least this long after FALL_SUSPECTED
+  # "Hips stay low" = hip-centre y stays at least this far below where it was
+  # before the fall (normalised frame height). Not in the spec; tune as needed.
+  hips_low_margin: 0.15
+  # Pose dropouts shorter than this don't cancel the floor timer. Longer ones
+  # do (occlusion: vision raises nothing, the wristband covers it).
+  pose_lost_grace_s: 1.0
+  # The person must look "up" (torso < angle or hips back up) for this long in a
+  # row before a FALL_SUSPECTED / PERSON_ON_FLOOR is cancelled. Stops one bad
+  # pose frame (common while rolling to the floor) from resetting the alert.
+  getup_confirm_s: 1.0
+
+# Profiles override any of the values above.
+profiles:
+  default: {}
+  demo:
+    person_on_floor:
+      hold_s: 5
