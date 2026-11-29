@@ -54,7 +54,7 @@ const demo = {
 };
 
 const nav = (name: string) => screen.getByRole('link', { name });
-const badge = (n: number) => screen.getByRole('link', { name: `Текущи тревоги: ${n}` });
+const badge = (n: number) => screen.getByRole('link', { name: `${n} Тревоги (текущи)` });
 const alarm = () => screen.queryByRole('alertdialog');
 
 /** Minimal Web Audio stand-in that records the siren's oscillators. */
