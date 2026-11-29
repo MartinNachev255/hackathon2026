@@ -149,7 +149,25 @@ export function reducer(s: State, action: Action): State {
       const incidents = action.incident ? [action.incident] : [];
       const existing = openAlertAt(s, DETECTOR_LOCATION_ID);
       if (existing) {
-        // Same room still has an alert: one card, but every incident gets reported when answered.
+        // If someone already clicked "Отивам" on an earlier fall and a brand-new fall arrives,
+        // re-open the alert so the popup/siren fires again and the new ntfy timer isn't auto-cancelled.
+        if (existing.state === 'acknowledged' && incidents.length) {
+          return {
+            ...s,
+            alerts: updateAlert(s, existing.id, (a) => ({
+              ...a,
+              state: 'open',
+              acknowledgedBy: undefined,
+              acknowledgedAt: undefined,
+              openedAt: s.now,
+              stillSince: s.now,
+              detectorIncidents: [...(a.detectorIncidents ?? []), ...incidents],
+              timeline: [...a.timeline, { t: s.now, text: 'Камера: ново засичане на падане' }],
+            })),
+            announcement: `Нова тревога, средно ниво: ${DETECTOR_FALL_TITLE}.`,
+          };
+        }
+        // Same room still has an open alert: one card, but every incident gets reported when answered.
         if (!incidents.length) return s;
         return {
           ...s,
@@ -167,9 +185,12 @@ export function reducer(s: State, action: Action): State {
     case 'bandImpact': {
       const r = s.residents[action.residentId];
       if (!r || !r.band.connected) return s;
-      const residents = {
-        ...s.residents,
-        [r.id]: { ...r, override: { pulse: 112, spo2: 94, activity: 0 } },
+      const updatedResident: Resident = { ...r, override: { pulse: 112, spo2: 94, activity: 0 } };
+      const residents = { ...s.residents, [r.id]: updatedResident };
+      const series = s.vitals[r.id] ?? [];
+      const vitals = {
+        ...s.vitals,
+        [r.id]: [...series, nextSample(updatedResident, series[series.length - 1], s.now)].slice(-HISTORY_LEN),
       };
       const loc = mock.locations.find((l) => l.id === r.locationId)!;
       const existing = openAlertAt(s, r.locationId);
@@ -178,6 +199,7 @@ export function reducer(s: State, action: Action): State {
         return {
           ...s,
           residents,
+          vitals,
           alerts: updateAlert(s, existing.id, (a) => ({
             ...a,
             level: 'high',
@@ -195,7 +217,7 @@ export function reducer(s: State, action: Action): State {
           announcement: `Тревога повишена до високо ниво: вероятно падане, ${loc.name}.`,
         };
       }
-      if (existing) return { ...s, residents };
+      if (existing) return { ...s, residents, vitals };
       const alert: Alert = {
         id: `A-0${s.nextAlertNo}`,
         level: 'medium',
@@ -216,6 +238,7 @@ export function reducer(s: State, action: Action): State {
       return {
         ...s,
         residents,
+        vitals,
         alerts: [alert, ...s.alerts],
         nextAlertNo: s.nextAlertNo + 1,
         announcement: `Нова тревога, средно ниво: удар без движение, ${loc.name}.`,
@@ -228,17 +251,21 @@ export function reducer(s: State, action: Action): State {
       if (!r || !r.band.connected) return s;
       const loc = mock.locations.find((l) => l.id === r.locationId)!;
       if (!loc.hasCamera) return s;
-      const residents = {
-        ...s.residents,
-        [r.id]: { ...r, override: { pulse: 112, spo2: 94, activity: 0 } },
+      const updatedResident: Resident = { ...r, override: { pulse: 112, spo2: 94, activity: 0 } };
+      const residents = { ...s.residents, [r.id]: updatedResident };
+      const series = s.vitals[r.id] ?? [];
+      const vitals = {
+        ...s.vitals,
+        [r.id]: [...series, nextSample(updatedResident, series[series.length - 1], s.now)].slice(-HISTORY_LEN),
       };
       const details = ['Камера: човек на пода.', 'Гривна: удар, последван от неподвижност.'];
       const existing = openAlertAt(s, loc.id);
       if (existing) {
-        if (existing.level === 'high') return { ...s, residents };
+        if (existing.level === 'high') return { ...s, residents, vitals };
         return {
           ...s,
           residents,
+          vitals,
           alerts: updateAlert(s, existing.id, (a) => ({
             ...a,
             level: 'high',
@@ -277,6 +304,7 @@ export function reducer(s: State, action: Action): State {
       return {
         ...s,
         residents,
+        vitals,
         alerts: [alert, ...s.alerts],
         nextAlertNo: s.nextAlertNo + 1,
         announcement: `Нова тревога, високо ниво: вероятно падане, ${loc.name}.`,
