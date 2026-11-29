@@ -59,7 +59,12 @@ const alarm = () => screen.queryByRole('alertdialog');
 
 /** Minimal Web Audio stand-in that records the siren's oscillators. */
 function mockAudioContext() {
-  const oscillators: { type: string; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }[] = [];
+  const oscillators: {
+    type: string;
+    frequency: { value: number };
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  }[] = [];
   const resume = vi.fn().mockResolvedValue(undefined);
   const param = () => ({
     value: 0,
@@ -93,7 +98,7 @@ describe('Opora station UI integration tests', () => {
     vi.restoreAllMocks();
   });
 
-  it('a fall from the camera detector raises a MEDIUM alert in the Hackathon Room', async () => {
+  it('a fall from the camera detector raises a HIGH alert in the Стая за хакатона', async () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const user = userEvent.setup();
     renderAt('/');
@@ -103,17 +108,17 @@ describe('Opora station UI integration tests', () => {
     expect(es.url).toBe('/detector/events');
     act(() => es.emit('fall'));
 
-    const dialog = screen.getByRole('alertdialog', { name: 'ULSIT Student has fallen in Hackathon Room' });
-    expect(dialog).toHaveClass('medium');
+    const dialog = screen.getByRole('alertdialog', { name: 'Студент на Унибит се нуждае от помощ' });
+    expect(dialog).toHaveClass('high');
     expect(badge(1)).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('ULSIT Student has fallen in Hackathon Room');
+    expect(screen.getByRole('alert')).toHaveTextContent('Студент на Унибит се нуждае от помощ');
     await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
 
-    // The map marks the Hackathon Room with an unidentified person
+    // The map marks the Стая за хакатона with an unidentified person
     const plan = screen.getByLabelText('План на етажа');
-    expect(within(plan).getByText('Hackathon Room')).toBeInTheDocument();
+    expect(within(plan).getByText('Стая за хакатона')).toBeInTheDocument();
     expect(
-      within(plan).getByRole('link', { name: 'Неидентифициран човек – ULSIT Student has fallen in Hackathon Room' }),
+      within(plan).getByRole('link', { name: 'Неидентифициран човек – Студент на Унибит се нуждае от помощ' }),
     ).toHaveAttribute('href', '/alerts/A-0415');
 
     // Repeated signals for the same incident don't stack up
@@ -122,7 +127,7 @@ describe('Opora station UI integration tests', () => {
 
     await user.click(nav('Тревоги'));
     expect(
-      screen.getByRole('heading', { name: 'ULSIT Student has fallen in Hackathon Room – Hackathon Room' }),
+      screen.getByRole('heading', { name: 'Студент на Унибит се нуждае от помощ – Стая за хакатона' }),
     ).toBeInTheDocument();
   });
 
@@ -145,7 +150,7 @@ describe('Opora station UI integration tests', () => {
 
     // "Отивам" on the card is: both incidents are reported, once each
     await user.click(nav('Тревоги'));
-    const card = screen.getByRole('heading', { name: /ULSIT Student has fallen/ }).closest('article')!;
+    const card = screen.getByRole('heading', { name: /Студент на Унибит се нуждае от помощ/ }).closest('article')!;
     await user.click(within(card).getByRole('button', { name: 'Отивам' }));
     expect(fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse(init.body).incident])).toEqual([
       ['/detector/ack', 'boot-1'],
@@ -155,6 +160,34 @@ describe('Opora station UI integration tests', () => {
     await user.click(within(card).getByRole('link', { name: 'Отвори' }));
     await user.click(screen.getByRole('button', { name: 'Проверено – добре' }));
     expect(fetchMock).toHaveBeenCalledTimes(2); // closing later doesn't report again
+  });
+
+  it('after its one alert the camera is spent: the top bar offers a reset until it is re-armed', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderAt('/');
+    expect(screen.queryByRole('button', { name: 'Нулирай камерата' })).toBeNull();
+
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-1' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Скрий' }));
+    expect(screen.getByText(/Камерата вече изпрати тревога/)).toBeInTheDocument();
+
+    // Detector refuses: the button stays and says so
+    await user.click(screen.getByRole('button', { name: 'Нулирай камерата' }));
+    expect(fetchMock).toHaveBeenCalledWith('/detector/reset', { method: 'POST' });
+    expect(screen.getByText(/Неуспешно/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Нулирай камерата' }));
+    expect(screen.queryByRole('button', { name: 'Нулирай камерата' })).toBeNull();
+
+    // Another UI reset it while this one shows it spent: the `armed` event hides it here too
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-2' }));
+    expect(screen.getByRole('button', { name: 'Нулирай камерата' })).toBeInTheDocument();
+    act(() => FakeEventSource.instances[0].emit('armed', { type: 'armed' }));
+    expect(screen.queryByRole('button', { name: 'Нулирай камерата' })).toBeNull();
   });
 
   it('renders root App cleanly on / with no open alerts', () => {
@@ -193,33 +226,34 @@ describe('Opora station UI integration tests', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(9); // 1 header + 8 assigned to S1
   });
 
-  it('MEDIUM alarm: amber popup with a soft siren that "Скрий" silences', async () => {
+  it('MEDIUM alarm: amber popup with a three-beep alarm that "Скрий" silences', async () => {
     const audio = mockAudioContext();
     const user = userEvent.setup();
     renderAt('/settings');
 
     await demo.cameraFall(user, 'r108');
 
-    const dialog = screen.getByRole('alertdialog', { name: 'Обитател на пода' });
+    const dialog = screen.getByRole('alertdialog', { name: 'Човек на пода' });
     expect(dialog).toHaveClass('alarm-card', 'medium');
     expect(within(dialog).getByText('СРЕДНО')).toBeInTheDocument();
     expect(within(dialog).getByText('Само един сензор – проверете на място.')).toBeInTheDocument();
     expect(within(dialog).getByRole('list', { name: 'Само камера – обитателят не е идентифициран' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Отивам' })).toHaveFocus();
 
-    // The first click unlocked audio; the popup then started one siren (tone + sweep).
+    // The first click unlocked audio; the popup then played a burst of three beeps.
     expect(audio.ctor).toHaveBeenCalledTimes(1);
     expect(audio.resume).toHaveBeenCalled();
-    expect(audio.oscillators.map((o) => o.type)).toEqual(['triangle', 'sine']);
+    expect(audio.oscillators.map((o) => [o.type, o.frequency.value])).toEqual([['triangle', 784], ['triangle', 784], ['triangle', 784]]);
     expect(audio.oscillators.every((o) => o.start.mock.calls.length === 1)).toBe(true);
 
     await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
     expect(alarm()).not.toBeInTheDocument();
-    expect(audio.oscillators.every((o) => o.stop.mock.calls.length === 1)).toBe(true);
+    const lastStop = (o: (typeof audio.oscillators)[number]) => o.stop.mock.calls.at(-1)![0] as number;
+    expect(audio.oscillators.every((o) => lastStop(o) <= 0.2)).toBe(true); // cut short right away
     expect(badge(1)).toBeInTheDocument(); // hiding the popup does not acknowledge the alert
   });
 
-  it('HIGH alarm takes over from MEDIUM with a harsher siren', async () => {
+  it('HIGH alarm takes over from MEDIUM with faster, higher beeps', async () => {
     const audio = mockAudioContext();
     const user = userEvent.setup();
     renderAt('/settings');
@@ -235,10 +269,12 @@ describe('Opora station UI integration tests', () => {
     expect(within(dialog).queryByText(/Само един сензор/)).not.toBeInTheDocument();
     expect(within(dialog).getByText('+1 още тревоги')).toBeInTheDocument();
 
-    // Medium siren stopped, a fresh sawtooth siren started.
-    expect(audio.oscillators.map((o) => o.type)).toEqual(['triangle', 'sine', 'sawtooth', 'sine']);
-    expect(audio.oscillators.slice(0, 2).every((o) => o.stop.mock.calls.length === 1)).toBe(true);
-    expect(audio.oscillators.slice(2).every((o) => o.stop.mock.calls.length === 0)).toBe(true);
+    // Medium beeps cut short, the five-beep HIGH burst started and plays out.
+    const lastStop = (o: (typeof audio.oscillators)[number]) => o.stop.mock.calls.at(-1)![0] as number;
+    expect(audio.oscillators.map((o) => o.frequency.value)).toEqual([784, 784, 784, 988, 1175, 988, 1175, 988]);
+    expect(audio.oscillators.every((o) => o.type === 'triangle')).toBe(true);
+    expect(audio.oscillators.slice(0, 3).every((o) => lastStop(o) <= 0.2)).toBe(true);
+    expect(audio.oscillators.slice(3).map(lastStop)).toEqual([0.13, 0.27, 0.41, 0.69, 0.83].map((t) => expect.closeTo(t, 5)));
   });
 
   it('alarm still shows when Web Audio is unavailable, and the chime setting mutes it', async () => {
@@ -252,7 +288,7 @@ describe('Opora station UI integration tests', () => {
     expect(chime).not.toBeChecked();
 
     await demo.cameraFall(user, 'r103');
-    expect(screen.getByRole('alertdialog', { name: 'Обитател на пода' })).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog', { name: 'Човек на пода' })).toBeInTheDocument();
   });
 
   it('AlertsPage lists open alerts by severity and acknowledges inline', async () => {
@@ -277,9 +313,9 @@ describe('Opora station UI integration tests', () => {
       .getAllByRole('heading', { level: 2 })
       .map((h) => h.textContent);
     expect(headings[0]).toBe('Вероятно падане – Е.Т., Обща зала'); // HIGH first
-    expect(headings.slice(1).sort()).toEqual(['Обитател на пода – Стая 108', 'Удар без движение – С.Д., Баня']);
+    expect(headings.slice(1).sort()).toEqual(['Рязко моментно внезапно движение – С.Д., Баня', 'Човек на пода – Стая 108']);
 
-    const cameraOnly = within(openSection).getByRole('heading', { name: 'Обитател на пода – Стая 108' }).closest('article')!;
+    const cameraOnly = within(openSection).getByRole('heading', { name: 'Човек на пода – Стая 108' }).closest('article')!;
     expect(within(cameraOnly).getByText('Обитателят не е идентифициран')).toBeInTheDocument();
 
     const first = within(openSection).getAllByRole('article')[0];
@@ -390,15 +426,15 @@ describe('Opora station UI integration tests', () => {
     // 1. Camera sees someone on the floor in Стая 101: MEDIUM, anonymous, announced.
     await demo.cameraFall(user, 'r101');
     expect(badge(1)).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Нова тревога, средно ниво: обитател на пода, Стая 101.');
-    const medium = screen.getByRole('alertdialog', { name: 'Обитател на пода' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Нова тревога, средно ниво: човек на пода, Стая 101.');
+    const medium = screen.getByRole('alertdialog', { name: 'Човек на пода' });
     expect(within(medium).getAllByText('Стая 101').length).toBeGreaterThan(0);
     await user.click(within(medium).getByRole('button', { name: 'Скрий' }));
 
     // 2. The map shows an unidentified-person marker; the hidden popup stays hidden.
     await user.click(nav('Карта'));
     expect(alarm()).not.toBeInTheDocument();
-    expect(nav('Неидентифициран човек – Обитател на пода')).toHaveAttribute('href', '/alerts/A-0415');
+    expect(nav('Неидентифициран човек – Човек на пода')).toHaveAttribute('href', '/alerts/A-0415');
 
     // 3. R01's band (also in Стая 101) reports an impact: the camera alert is upgraded in place.
     await user.click(nav('Настройки'));

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { NavLink, Link, Outlet } from 'react-router-dom';
 import FallAlarm from '../components/FallAlarm';
 import { BellIcon, ChartIcon, GearIcon, MapIcon, UserIcon } from '../components/Icons';
@@ -47,7 +48,9 @@ function TopBar() {
   const open = openAlerts(alerts).length;
   return (
     <header className="topbar">
-      <div className="left" />
+      <div className="left">
+        <CameraReset />
+      </div>
       <div className="clock" aria-label={`Час ${hhmm(now)}`}>
         <div className="time">{hhmm(now)}</div>
         <div className="sub">Сега</div>
@@ -67,6 +70,36 @@ function TopBar() {
         </Link>
       </div>
     </header>
+  );
+}
+
+/**
+ * The camera sends only one fall alert, then ignores falls until it is re-armed. While it is
+ * spent, say so and offer the reset.
+ */
+function CameraReset() {
+  const { detectorArmed, resetDetector } = useStore();
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (detectorArmed !== false) return null;
+
+  const reset = async () => {
+    setBusy(true);
+    const ok = await resetDetector();
+    setBusy(false);
+    setFailed(!ok);
+  };
+
+  return (
+    <div className="camera-reset" role="status">
+      <span>
+        Камерата вече изпрати тревога. Нови падания <strong>не се съобщават</strong>.
+        {failed && <span className="camera-reset-error"> Неуспешно, опитайте пак.</span>}
+      </span>
+      <button type="button" className="btn outline" onClick={reset} disabled={busy}>
+        Нулирай камерата
+      </button>
+    </div>
   );
 }
 

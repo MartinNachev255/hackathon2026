@@ -19,8 +19,8 @@ const REMIND_AFTER_MS = 30_000;
 
 /**
  * Hard-to-miss alarm for falls, with two clearly different looks:
- * - HIGH (camera + band agree): modal over a pulsing red screen, blinking icon, fast loud siren.
- * - MEDIUM (one sensor only): amber card over a lightly dimmed page, steady icon, soft slow tone.
+ * - HIGH (camera + band agree): modal over a pulsing red screen, blinking icon, five fast high beeps every 1.5 s.
+ * - MEDIUM (one sensor only): amber card over a lightly dimmed page, steady icon, three beeps every 3 s.
  * Any button on the popup closes it and stops the sound; an alert that is still unacknowledged
  * pops up (and sounds) again after REMIND_AFTER_MS. The tab title flashes for both.
  */
@@ -38,7 +38,7 @@ export default function FallAlarm() {
   const queue = urgent.filter((a) => !isHidden(a) && pathname !== `/alerts/${a.id}`);
   const shown = onMain || now >= snoozeUntil ? queue[0] : undefined;
 
-  // The siren sounds only while a popup is up; any interaction with it silences it until the next one.
+  // The chime sounds only while a popup is up; any interaction with it silences it until the next one.
   useSiren(chime && !!shown, shown?.level === 'high');
   useTitleFlash(urgent.length > 0);
 
@@ -140,21 +140,67 @@ export default function FallAlarm() {
   );
 }
 
-interface Siren {
-  osc: OscillatorNode;
-  lfo: OscillatorNode;
-  out: GainNode;
+/**
+ * Urgent but not grating: short staccato beeps in bursts with pauses, like a hospital alarm
+ * (IEC 60601-1-8 style), instead of a continuous siren. Triangle tones are bright enough to cut
+ * through without the buzz of a sawtooth/square wave.
+ * - MEDIUM: three beeps every 3 s.
+ * - HIGH: five fast, higher beeps (3 + 2) every 1.5 s, a little louder.
+ */
+const CHIMES = {
+  medium: {
+    beeps: [
+      { at: 0, freq: 784 },
+      { at: 0.22, freq: 784 },
+      { at: 0.44, freq: 784 },
+    ],
+    beepS: 0.16,
+    everyMs: 3000,
+    volume: 0.12,
+  },
+  high: {
+    beeps: [
+      { at: 0, freq: 988 },
+      { at: 0.14, freq: 1175 },
+      { at: 0.28, freq: 988 },
+      { at: 0.56, freq: 1175 },
+      { at: 0.7, freq: 988 },
+    ],
+    beepS: 0.1,
+    everyMs: 1500,
+    volume: 0.15,
+  },
+};
+type Chime = (typeof CHIMES)['medium'];
+
+/** Schedule one burst into `out`; each beep removes itself from `alive` when done. */
+function playChime(ac: AudioContext, out: AudioNode, chime: Chime, alive: Set<OscillatorNode>) {
+  const t0 = ac.currentTime + 0.02;
+  for (const { at, freq } of chime.beeps) {
+    const t = t0 + at;
+    const end = t + chime.beepS;
+    const osc = ac.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+    const env = ac.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(chime.volume, t + 0.008); // crisp attack, no click
+    env.gain.setValueAtTime(chime.volume, end - 0.02);
+    env.gain.linearRampToValueAtTime(0, end);
+    osc.connect(env).connect(out);
+    osc.start(t);
+    osc.stop(end + 0.01);
+    alive.add(osc);
+    osc.onended = () => {
+      alive.delete(osc);
+      env.disconnect();
+    };
+  }
 }
 
-/** HIGH: harsh, fast wail. MEDIUM: rounder, slower wail – still clearly audible. */
-const sirenVolume = (high: boolean) => (high ? 0.12 : 0.1);
-const sirenWave = (high: boolean): OscillatorType => (high ? 'sawtooth' : 'triangle');
-const sweepRate = (high: boolean) => (high ? 1.4 : 0.6);
-
 /**
- * Continuous, gap-free siren (650 ↔ 1300 Hz sweep) for as long as `active` is true. A level
- * change (e.g. camera alert upgraded to HIGH) cross-fades to a freshly built siren rather than
- * re-automating the running one, which keeps the gain timeline simple in every browser.
+ * Repeating beep bursts for as long as `active` is true. A level change (e.g. camera alert upgraded
+ * to HIGH) stops the current pattern and starts the other one.
  */
 function useSiren(active: boolean, high: boolean) {
   const ctx = useRef<AudioContext | null>(null);
@@ -180,43 +226,36 @@ function useSiren(active: boolean, high: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    let s: Siren;
+    const chime = high ? CHIMES.high : CHIMES.medium;
+    const alive = new Set<OscillatorNode>();
+    let master: GainNode;
+    let repeat: ReturnType<typeof setInterval>;
     try {
       ctx.current ??= new AudioContext();
       const ac = ctx.current;
       if (ac.state === 'suspended') void ac.resume();
-      const t = ac.currentTime;
-
-      const osc = ac.createOscillator();
-      osc.type = sirenWave(high);
-      osc.frequency.value = 975;
-
-      const lfo = ac.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.value = sweepRate(high);
-      const depth = ac.createGain();
-      depth.gain.value = 325;
-      lfo.connect(depth).connect(osc.frequency);
-
-      const out = ac.createGain();
-      out.gain.setValueAtTime(0, t);
-      out.gain.linearRampToValueAtTime(sirenVolume(high), t + 0.05);
-      osc.connect(out).connect(ac.destination);
-
-      osc.start(t);
-      lfo.start(t);
-      s = { osc, lfo, out };
+      master = ac.createGain();
+      master.gain.value = 1;
+      master.connect(ac.destination);
+      playChime(ac, master, chime, alive);
+      repeat = setInterval(() => playChime(ac, master, chime, alive), chime.everyMs);
     } catch {
       return; /* audio unavailable – the popup still shows */
     }
 
     return () => {
+      clearInterval(repeat);
       const t = ctx.current!.currentTime;
-      s.out.gain.cancelScheduledValues(t);
-      s.out.gain.setTargetAtTime(0, t, 0.03);
-      s.osc.stop(t + 0.2);
-      s.lfo.stop(t + 0.2);
-      s.osc.onended = () => s.out.disconnect();
+      master.gain.cancelScheduledValues(t);
+      master.gain.setTargetAtTime(0, t, 0.03);
+      for (const osc of alive) {
+        try {
+          osc.stop(t + 0.2);
+        } catch {
+          /* already stopped */
+        }
+      }
+      setTimeout(() => master.disconnect(), 300);
     };
   }, [active, high]); // eslint-disable-line react-hooks/exhaustive-deps
 }
