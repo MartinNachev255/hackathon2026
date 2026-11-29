@@ -7,7 +7,7 @@ A YOLO26n detector fine-tuned to put a box around fallen people. Not part of the
 ```bash
 cd yolo_detector
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python webcam.py                      # red FALL DETECTED banner after 10 consecutive frames with a box at ≥ 0.7 confidence
+.venv/bin/python webcam.py                      # red FALL DETECTED banner after 30 consecutive frames with a box at ≥ 0.7 confidence
 .venv/bin/python webcam.py --conf 0.5 --alert-frames 5   # more sensitive
 ```
 

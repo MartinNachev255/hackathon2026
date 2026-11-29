@@ -315,7 +315,7 @@ def main():
     p.add_argument("--camera", type=camera_source, default=0,
                    help="device index, video file or stream URL")
     p.add_argument("--conf", type=float, default=0.7)
-    p.add_argument("--alert-frames", type=int, default=10,
+    p.add_argument("--alert-frames", type=int, default=30,
                    help="consecutive frames with a fall before showing the alert")
     p.add_argument("--headless", action="store_true",
                    help="no window: log FALL DETECTED / CLEAR transitions to stdout (for Docker)")

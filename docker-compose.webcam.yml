@@ -15,7 +15,7 @@ services:
     devices:
       - "${CAMERA_DEVICE:-/dev/video0}:/dev/video0"
     # The host device always appears as /dev/video0 (camera 0) inside the container.
-    command: ["--camera", "0", "--conf", "0.7", "--alert-frames", "10", "--http-port", "8081",
+    command: ["--camera", "0", "--conf", "0.7", "--alert-frames", "30", "--http-port", "8081",
               "--ntfy-url", "http://ntfy/opora-falls", "--escalate-after", "35", "--ui-url", "${UI_URL:-}"]
 
   ntfy:

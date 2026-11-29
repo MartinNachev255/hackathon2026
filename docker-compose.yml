@@ -13,7 +13,7 @@ services:
     #   phone on the same Wi-Fi:  CAMERA=http://192.168.1.50:8080/video
     #   USB webcam:               use docker-compose.webcam.yml instead (no .env change needed)
     # Extra args are appended after `webcam.py --headless`.
-    command: ["--camera", "${CAMERA:-0}", "--conf", "0.7", "--alert-frames", "10", "--http-port", "8081",
+    command: ["--camera", "${CAMERA:-0}", "--conf", "0.7", "--alert-frames", "30", "--http-port", "8081",
               "--ntfy-url", "http://ntfy/opora-falls", "--escalate-after", "35", "--ui-url", "${UI_URL:-}"]
     ports:
       - "8081:8081"   # live annotated view http://localhost:8081, fall events on /events
