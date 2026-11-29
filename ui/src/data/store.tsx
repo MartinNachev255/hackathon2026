@@ -372,7 +372,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   // Once a detector alert is answered ("Отивам" or closed), tell the detector, which then skips
-  // the phone alert it sends after 20 s without a response.
+  // the phone alert it sends after 35 s without a response.
   const reported = useRef(new Set<string>());
   useEffect(() => {
     for (const a of state.alerts) {

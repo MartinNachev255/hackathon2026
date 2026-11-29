@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { DETECTOR_LOCATION_ID } from '../data/detector';
 import { useStore } from '../data/store';
 import type { Alert } from '../data/types';
 import { alertSubject, bySeverity, locationById, sourcesLabel } from '../lib/alerts';
@@ -14,14 +15,15 @@ const keyOf = (a: Alert) => `${a.id}:${a.level}`;
 
 /** Off the main page, wait this long after a popup is closed before showing the next one. */
 const NEXT_POPUP_DELAY_MS = 15_000;
-/** A closed but still unacknowledged alert pops up again after this long. */
+/** A closed but still unacknowledged alert pops up again after this long (not for YOLO detector alerts). */
 const REMIND_AFTER_MS = 30_000;
 
 /**
  * Hard-to-miss alarm for falls, with two clearly different looks:
  * - HIGH (camera + band agree): modal over a pulsing red screen, blinking icon, five fast high beeps every 1.5 s.
  * - MEDIUM (one sensor only): amber card over a lightly dimmed page, steady icon, three beeps every 3 s.
- * Any button on the popup closes it and stops the sound; an alert that is still unacknowledged
+ * Alerts from the YOLO fall detector play a recorded Bulgarian voice message once instead of
+ * the beeps (all other alerts keep the beeps). Any button on the popup closes it and stops the sound; an alert that is still unacknowledged
  * pops up (and sounds) again after REMIND_AFTER_MS. The tab title flashes for both.
  */
 export default function FallAlarm() {
@@ -34,12 +36,22 @@ export default function FallAlarm() {
 
   const urgent = alerts.filter(isUrgent).sort(bySeverity);
   const onMain = pathname === '/';
-  const isHidden = (a: Alert) => now - (dismissed.get(keyOf(a)) ?? -Infinity) < REMIND_AFTER_MS;
+  const isHidden = (a: Alert) => {
+    const closedAt = dismissed.get(keyOf(a));
+    if (closedAt === undefined) return false;
+    // YOLO detector alerts never remind: once closed they stay closed until the detector reports a
+    // new fall (which re-opens the alert with a later openedAt).
+    if (a.locationId === DETECTOR_LOCATION_ID) return closedAt >= a.openedAt;
+    return now - closedAt < REMIND_AFTER_MS;
+  };
   const queue = urgent.filter((a) => !isHidden(a) && pathname !== `/alerts/${a.id}`);
   const shown = onMain || now >= snoozeUntil ? queue[0] : undefined;
 
   // The chime sounds only while a popup is up; any interaction with it silences it until the next one.
-  useSiren(chime && !!shown, shown?.level === 'high');
+  // Alerts from the YOLO fall detector play the recorded voice message; all others keep the beeps.
+  const fromDetector = shown?.locationId === DETECTOR_LOCATION_ID;
+  useSiren(chime && !!shown && !fromDetector, shown?.level === 'high');
+  useVoiceAlert(chime && !!shown && fromDetector, shown ? keyOf(shown) : '');
   useTitleFlash(urgent.length > 0);
 
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -258,6 +270,28 @@ function useSiren(active: boolean, high: boolean) {
       setTimeout(() => master.disconnect(), 300);
     };
   }, [active, high]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** Recorded voice message for YOLO detector alerts (served from ui/public/sounds). */
+const CAMERA_ALERT_SRC = '/sounds/camera-alert.mp3';
+
+/**
+ * Plays the detector alert recording once each time the popup appears. A new `key` (another alert,
+ * or a level upgrade) plays it again; closing the popup cuts it off.
+ */
+function useVoiceAlert(active: boolean, key: string) {
+  useEffect(() => {
+    if (!active || typeof Audio === 'undefined') return;
+    const audio = new Audio(CAMERA_ALERT_SRC);
+    void audio.play()?.catch(() => {
+      /* blocked until the user interacts with the page, or audio unavailable */
+    });
+    return () => {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+    };
+  }, [active, key]);
 }
 
 /** Flash the browser tab title so the alarm is visible even from another tab. */

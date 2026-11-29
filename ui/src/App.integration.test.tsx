@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -91,8 +91,30 @@ function mockAudioContext() {
   return { ctor, resume, oscillators };
 }
 
+/** Records the HTMLAudioElements the detector voice alert creates. */
+function mockAudioElement() {
+  const instances: { src: string; currentTime: number; play: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn> }[] = [];
+  const ctor = vi.fn(function (this: unknown, src: string) {
+    const el = {
+      src,
+      currentTime: 0,
+      play: vi.fn().mockResolvedValue(undefined),
+      pause: vi.fn(),
+      load: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      removeAttribute: vi.fn(),
+    };
+    instances.push(el);
+    return el;
+  });
+  vi.stubGlobal('Audio', ctor);
+  return { ctor, instances };
+}
+
 describe('Opora station UI integration tests', () => {
   afterEach(() => {
+    vi.useRealTimers();
     FakeEventSource.instances = [];
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -100,6 +122,8 @@ describe('Opora station UI integration tests', () => {
 
   it('a fall from the camera detector raises a HIGH alert in the Стая за хакатона', async () => {
     vi.stubGlobal('EventSource', FakeEventSource);
+    const audio = mockAudioContext();
+    const voice = mockAudioElement();
     const user = userEvent.setup();
     renderAt('/');
     expect(badge(0)).toBeInTheDocument();
@@ -112,7 +136,15 @@ describe('Opora station UI integration tests', () => {
     expect(dialog).toHaveClass('high');
     expect(badge(1)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Студент на Унибит се нуждае от помощ');
+
+    // Detector alerts play the recorded voice message instead of the beeps.
+    expect(voice.instances).toHaveLength(1);
+    expect(voice.instances[0].src).toBe('/sounds/camera-alert.mp3');
+    expect(voice.instances[0].play).toHaveBeenCalledTimes(1);
+    expect(audio.oscillators).toHaveLength(0);
+
     await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
+    expect(voice.instances[0].pause).toHaveBeenCalled();
 
     // The map marks the Стая за хакатона with an unidentified person
     const plan = screen.getByLabelText('План на етажа');
@@ -129,6 +161,34 @@ describe('Opora station UI integration tests', () => {
     expect(
       screen.getByRole('heading', { name: 'Студент на Унибит се нуждае от помощ – Стая за хакатона' }),
     ).toBeInTheDocument();
+  });
+
+  it('a closed detector alert does not pop up again after 30 s', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.stubGlobal('EventSource', FakeEventSource);
+    renderAt('/');
+
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-1' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Скрий' }));
+    expect(alarm()).not.toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(31_000));
+    expect(alarm()).not.toBeInTheDocument(); // the YOLO alert stays closed
+    expect(badge(1)).toBeInTheDocument(); // ...but is still open and unacknowledged
+    vi.useRealTimers();
+  });
+
+  it('an unacknowledged non-detector alert pops up again 30 s after it was closed', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    renderAt('/settings');
+    fireEvent.change(screen.getByLabelText('Камера засича човек на пода в'), { target: { value: 'r108' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Симулирай падане (камера)' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Скрий' }));
+    expect(alarm()).not.toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(31_000));
+    expect(screen.getByRole('alertdialog', { name: 'Човек на пода' })).toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it('answering a detector alert tells the detector, so it skips the phone alert', async () => {
@@ -228,6 +288,7 @@ describe('Opora station UI integration tests', () => {
 
   it('MEDIUM alarm: amber popup with a three-beep alarm that "Скрий" silences', async () => {
     const audio = mockAudioContext();
+    const voice = mockAudioElement();
     const user = userEvent.setup();
     renderAt('/settings');
 
@@ -245,6 +306,7 @@ describe('Opora station UI integration tests', () => {
     expect(audio.resume).toHaveBeenCalled();
     expect(audio.oscillators.map((o) => [o.type, o.frequency.value])).toEqual([['triangle', 784], ['triangle', 784], ['triangle', 784]]);
     expect(audio.oscillators.every((o) => o.start.mock.calls.length === 1)).toBe(true);
+    expect(voice.instances).toHaveLength(0); // only YOLO detector alerts use the voice message
 
     await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
     expect(alarm()).not.toBeInTheDocument();

@@ -323,7 +323,7 @@ def main():
                    help="serve the live view (/), MJPEG (/video) and fall events (/events) on PORT")
     p.add_argument("--ntfy-url", default=None,
                    help="ntfy topic URL for phone alerts, e.g. http://ntfy/opora-falls (off if unset)")
-    p.add_argument("--escalate-after", type=float, default=20,
+    p.add_argument("--escalate-after", type=float, default=35,
                    help="seconds without a response in the UI before the phone alert")
     p.add_argument("--alert-text", default=DEFAULT_ALERT_TEXT)
     p.add_argument("--ui-url", default=None, help="opened when the phone notification is tapped")

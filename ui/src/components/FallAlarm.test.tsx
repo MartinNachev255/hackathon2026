@@ -95,23 +95,27 @@ describe('FallAlarm modal, siren, and tab title flash', () => {
 
     const dialog = screen.getByRole('alertdialog');
     expect(dialog).toHaveAttribute('aria-modal', 'true');
-    expect(dialog).toHaveTextContent('Обитател на пода');
+    expect(dialog).toHaveTextContent('Човек на пода');
     expect(dialog).toHaveTextContent('Стая 101');
 
     const goBtn = screen.getByRole('button', { name: 'Отивам' });
     expect(goBtn).toHaveFocus();
 
-    // Siren started (carrier + LFO at 0.6 Hz for MEDIUM)
+    // MEDIUM alarm started: a burst of three 784 Hz triangle beeps
     expect(audio.ctor).toHaveBeenCalledTimes(1);
-    expect(audio.oscillators).toHaveLength(2);
-    expect(audio.oscillators[1].frequency.value).toBe(0.6);
+    expect(audio.oscillators.map((o) => [o.type, o.frequency.value])).toEqual([
+      ['triangle', 784],
+      ['triangle', 784],
+      ['triangle', 784],
+    ]);
 
     // Clicking Отивам acknowledges alert, closes popup, stops siren, and navigates to alert detail
     await user.click(goBtn);
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('path')).toHaveTextContent('/alerts/A-0415');
     expect(screen.getByTestId('acked-count')).toHaveTextContent('1');
-    expect(audio.oscillators[0].stop).toHaveBeenCalled();
+    // Beeps are cut short right away (stopped within 0.2 s of currentTime = 1)
+    expect(audio.oscillators.every((o) => (o.stop.mock.calls.at(-1)![0] as number) <= 1.2)).toBe(true);
   });
 
   it('Отвори navigates without acknowledging, and Скрий / Escape dismisses until upgraded to HIGH', async () => {
@@ -131,8 +135,8 @@ describe('FallAlarm modal, siren, and tab title flash', () => {
     const dialog = screen.getByRole('alertdialog');
     expect(dialog).toHaveTextContent('Вероятно падане');
     expect(dialog).toHaveTextContent('В.В., Стая 101');
-    // New siren started with HIGH sweep rate (1.4 Hz)
-    expect(audio.oscillators.at(-1)?.frequency.value).toBe(1.4);
+    // HIGH alarm took over: five faster, higher beeps after the three MEDIUM ones
+    expect(audio.oscillators.map((o) => o.frequency.value)).toEqual([784, 784, 784, 988, 1175, 988, 1175, 988]);
 
     // Clicking Отвори navigates to /alerts/A-0415 without acknowledging
     await user.click(screen.getByRole('button', { name: 'Отвори' }));
