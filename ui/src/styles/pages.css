@@ -1,23 +1,23 @@
 /* ── Ward map ───────────────────────────────────────────── */
-.map-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.map-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .map-card { display: flex; flex-direction: column; gap: 18px; }
 .floorplan {
   display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: minmax(130px, auto) minmax(100px, auto) minmax(130px, auto);
   gap: 0; border: 6px solid #cfd5de; border-radius: 6px; background: #cfd5de;
 }
 .room {
-  background: #fff; border: 2px solid #cfd5de; padding: 8px 6px; display: flex; flex-direction: column;
-  align-items: center; gap: 8px; min-width: 0; position: relative;
+  background: #fff; border: 2px solid #cfd5de; padding: 6px 4px; display: flex; flex-direction: column;
+  align-items: center; gap: 6px; min-width: 0; position: relative;
 }
 .room.empty { background: #f7f8fa; }
 .room.corridor { background: #fbfbfc; flex-direction: row; justify-content: center; gap: 28px; }
 .room.service { background: #f0f2f6; }
-.room-head { display: flex; flex-direction: column; align-items: center; font-size: 11px; font-weight: 600; text-align: center; gap: 2px; }
+.room-head { display: flex; flex-direction: column; align-items: center; font-size: 10.5px; font-weight: 600; text-align: center; gap: 2px; max-width: 100%; overflow-wrap: anywhere; }
 .room-head .beacon { color: var(--blue); }
 .room-head .cam { color: var(--muted); }
-.room-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.room-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .person { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 90px; }
-.person-status { font-size: 10.5px; font-weight: 700; text-align: center; line-height: 1.15; }
+.person-status { font-size: 10.5px; font-weight: 700; text-align: center; line-height: 1.15; overflow-wrap: anywhere; }
 .person-status.high { color: var(--high); }
 .person-status.medium, .person-status.low { color: var(--medium-ink); }
 .person-status.info { color: var(--info); }
@@ -33,9 +33,9 @@
 .vitals-card { display: flex; flex-direction: column; gap: 12px; }
 .vitals-card h2 { margin-bottom: 0; }
 .table-wrap { overflow-x: auto; }
-.table.vitals td, .table.vitals th { font-size: 12.5px; padding: 7px 5px; }
+.table.vitals td, .table.vitals th { font-size: 12px; padding: 6px 4px; }
 .table.vitals td { white-space: nowrap; }
-.table.vitals td:first-child { white-space: normal; min-width: 110px; }
+.table.vitals td:first-child { white-space: normal; min-width: 96px; }
 .who { display: flex; align-items: center; gap: 8px; text-decoration: none; }
 .who > span { display: flex; flex-direction: column; }
 .who-status { font-size: 10.5px; font-weight: 700; }

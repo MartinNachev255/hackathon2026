@@ -42,9 +42,17 @@ export default function FallAlarm() {
   useSiren(chime && !!shown, shown?.level === 'high');
   useTitleFlash(urgent.length > 0);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
+  const prevFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (shown) primary.current?.focus();
+    if (shown) {
+      prevFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      primary.current?.focus();
+    } else if (prevFocus.current?.isConnected) {
+      prevFocus.current.focus();
+      prevFocus.current = null;
+    }
   }, [shown?.id, shown?.level]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!shown) return null;
@@ -63,13 +71,37 @@ export default function FallAlarm() {
     navigate(`/alerts/${shown.id}`);
   };
 
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      close();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    );
+    if (!focusable || focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
   const high = shown.level === 'high';
   const cam = shown.sources.includes('camera');
   const band = shown.sources.includes('band');
+  const subject = alertSubject(shown, residents, privacy);
+  const locName = locationById(shown.locationId).name;
 
   return (
-    <div className={`alarm-backdrop ${shown.level}`} onKeyDown={(e) => e.key === 'Escape' && close()}>
+    <div className={`alarm-backdrop ${shown.level}`} onKeyDown={onKeyDown}>
       <div
+        ref={dialogRef}
         className={`alarm-card ${shown.level}`}
         role="alertdialog"
         aria-modal="true"
@@ -85,8 +117,8 @@ export default function FallAlarm() {
           {shown.title}
         </h2>
         <div id="alarm-desc">
-          <p className="alarm-subject">{alertSubject(shown, residents, privacy)}</p>
-          <p className="alarm-loc">{locationById(shown.locationId).name}</p>
+          <p className="alarm-subject">{subject}</p>
+          {locName !== subject && <p className="alarm-loc">{locName}</p>}
           <ul className="alarm-sensors" aria-label={sourcesLabel(shown)}>
             <li className={cam ? 'hit' : 'miss'}>
               <CameraIcon /> Камера {cam ? '✓' : '–'}
@@ -175,7 +207,8 @@ function useSiren(active: boolean, high: boolean) {
 
   // Browsers keep audio suspended until the user interacts with the page.
   useEffect(() => {
-    const unlock = () => {
+    const unlock = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('.alarm-actions')) return;
       try {
         ctx.current ??= new AudioContext();
         if (ctx.current.state === 'suspended') void ctx.current.resume();

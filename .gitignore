@@ -5,10 +5,12 @@ __pycache__/
 .coverage
 .DS_Store
 
-# UI (Node / Vite / Vitest)
+# UI (Node / Vite / Vitest / Playwright)
 ui/node_modules/
 ui/dist/
 ui/coverage/
+ui/test-results/
+ui/playwright-report/
 
 # MediaPipe pose model (auto-downloaded by the vision agent on first run)
 models/

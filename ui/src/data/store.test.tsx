@@ -234,6 +234,14 @@ describe('store reducer & state invariants', () => {
     const s2 = reducer(s1, { type: 'detectorFall', incident: 'b-3' });
     expect(s2.alerts).toHaveLength(s1.alerts.length);
     expect(s2.alerts[0].detectorIncidents).toEqual(['b-1', 'b-3']);
+
+    // New fall arriving after the previous one was acknowledged re-opens the alert so popup/ntfy aren't skipped
+    const sAck = reducer(s2, { type: 'ack', id: s2.alerts[0].id });
+    expect(sAck.alerts[0].state).toBe('acknowledged');
+    const sReopen = reducer(sAck, { type: 'detectorFall', incident: 'b-5' });
+    expect(sReopen.alerts[0].state).toBe('open');
+    expect(sReopen.alerts[0].acknowledgedBy).toBeUndefined();
+    expect(sReopen.alerts[0].detectorIncidents).toEqual(['b-1', 'b-3', 'b-5']);
   });
 
   it('togglePrivacy and toggleChime flip booleans', () => {

@@ -77,6 +77,7 @@ function VitalCard({
   title: string; unit: string; r: Resident; series: VitalsSample[];
   pick: (s: VitalsSample) => number; range: Range; domain: [number, number]; digits?: number;
 }) {
+  const { privacy } = useStore();
   const values = series.map(pick);
   const last = values[values.length - 1];
   const out = last !== undefined ? isOutside(last, range) : null;
@@ -87,7 +88,7 @@ function VitalCard({
         <span className={`big-num ${out ? 'val-alert' : ''}`}>{last?.toFixed(digits)}</span>
         <span className="muted">{unit}</span>
       </div>
-      <div className="small muted">Обичайно за {r.initials}: {range.min}–{range.max}</div>
+      <div className="small muted">Обичайно за {residentName(r, privacy)}: {range.min}–{range.max}</div>
       {out ? (
         <span className="pill medium small-pill">{out === 'above' ? '▲ над обичайното' : '▼ под обичайното'}</span>
       ) : (
@@ -119,7 +120,7 @@ function MovementCard({ r, series }: { r: Resident; series: VitalsSample[] }) {
 function LocationTimeline({ r }: { r: Resident }) {
   const { now } = useStore();
   const hops: LocationHop[] = locationHistory[r.id] ?? [{ t: at('22:00'), locationId: r.homeRoom, label: `${locationById(r.homeRoom).name} (легло)` }];
-  const all = [...hops, { t: now, locationId: r.locationId, label: `${locationById(r.locationId).name}` }];
+  const all = r.band.connected ? [...hops, { t: now, locationId: r.locationId, label: `${locationById(r.locationId).name}` }] : hops;
   return (
     <section className="card" aria-labelledby="loc-title">
       <div className="row">
@@ -129,20 +130,24 @@ function LocationTimeline({ r }: { r: Resident }) {
       </div>
       <ol className="hops">
         {all.map((h, i) => (
-          <li key={i} className={i === all.length - 1 ? 'current' : ''}>
+          <li key={i} className={r.band.connected && i === all.length - 1 ? 'current' : ''}>
             <span className="hop-dot" aria-hidden="true" />
-            <time>{i === all.length - 1 ? `${hhmm(h.t)} · сега` : hhmm(h.t)}</time>
+            <time>{r.band.connected && i === all.length - 1 ? `${hhmm(h.t)} · сега` : hhmm(h.t)}</time>
             <span>{h.label ?? locationById(h.locationId).name}</span>
           </li>
         ))}
       </ol>
-      <p className="small muted">Маяците отчитат само сигнала на гривната.</p>
+      <p className="small muted">
+        {r.band.connected
+          ? 'Маяците отчитат само сигнала на гривната.'
+          : 'Гривната е свалена – показва се последното отчетено местоположение.'}
+      </p>
     </section>
   );
 }
 
 function RecentEvents({ r }: { r: Resident }) {
-  const { alerts } = useStore();
+  const { alerts, privacy } = useStore();
   // Only alerts that carry this resident (band-sourced) can be linked to them.
   const fromAlerts: ResidentEvent[] = alerts
     .filter((a) => a.residentId === r.id)
@@ -151,7 +156,7 @@ function RecentEvents({ r }: { r: Resident }) {
   const events = [...fromAlerts, ...seeded.filter((e) => !fromAlerts.some((f) => f.t === e.t))].sort((a, b) => b.t - a.t).slice(0, 6);
   return (
     <section className="card" aria-labelledby="ev-title">
-      <h2 id="ev-title">Последни събития – {r.initials}</h2>
+      <h2 id="ev-title">Последни събития – {residentName(r, privacy)}</h2>
       {events.length === 0 ? (
         <p className="muted">Няма събития тази нощ.</p>
       ) : (

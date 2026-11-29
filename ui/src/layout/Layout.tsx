@@ -18,7 +18,7 @@ const NAV = [
 export default function Layout() {
   return (
     <div className="app">
-      <a href="#main" className="sr-only">Към съдържанието</a>
+      <a href="#main" className="sr-only skip-link">Към съдържанието</a>
       <aside className="sidebar">
         <div className="brand">Opora</div>
         <nav className="nav" aria-label="Основна навигация">
@@ -32,7 +32,7 @@ export default function Layout() {
       </aside>
       <div className="main">
         <TopBar />
-        <main id="main">
+        <main id="main" tabIndex={-1}>
           <Outlet />
         </main>
       </div>
@@ -63,9 +63,10 @@ function TopBar() {
             <div className="sub">{me.role}</div>
           </div>
         </div>
-        <Link to="/alerts" className="badge-open" aria-label={`Текущи тревоги: ${open}`}>
-          <span className={`count ${open === 0 ? 'zero' : ''}`}>{open}</span>
+        <Link to="/alerts" className="badge-open">
+          <span className={`count ${open === 0 ? 'zero' : ''}`}>{open}</span>{' '}
           <span className="label">Тревоги</span>
+          <span className="sr-only"> (текущи)</span>
         </Link>
       </div>
     </header>
