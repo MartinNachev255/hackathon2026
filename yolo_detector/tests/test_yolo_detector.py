@@ -206,7 +206,7 @@ class TestYoloWebcam:
 
     def test_headless_logs_transitions_without_window(self, monkeypatch, capsys):
         names = {0: "Fallen", 1: "Standing"}
-        # alert after 2 frames, stays alerting (logged once), clears, alerts again
+        # alert after 2 frames, stays alerting (logged once), clears, falls again (ignored: not re-armed)
         seq = [[0], [0], [0], [1], [0], [0]]
         webcam, events = _setup_webcam_env(monkeypatch, names, seq)
         monkeypatch.setattr(sys, "argv", ["webcam.py", "--headless", "--alert-frames", "2"])
@@ -214,8 +214,8 @@ class TestYoloWebcam:
         webcam.main()
 
         lines = capsys.readouterr().out.splitlines()
-        states = [l.split()[-1] for l in lines if l.endswith(("DETECTED", "CLEAR"))]
-        assert states == ["DETECTED", "CLEAR", "DETECTED"]
+        states = [l.split(maxsplit=1)[1] for l in lines if "DETECTED" in l or l.endswith("CLEAR")]
+        assert states == ["FALL DETECTED", "CLEAR", "FALL DETECTED - ignored, alert already sent (reset to re-arm)"]
         assert events["imshow"] == 0 and events["banners"] == 0
         assert events["released"] is True and events["destroyed"] is False
 
@@ -330,9 +330,9 @@ class TestYoloWebcam:
         finally:
             server.server.shutdown()
 
-    def test_main_broadcasts_one_fall_per_incident(self, monkeypatch):
+    def test_main_sends_only_one_fall_alert(self, monkeypatch):
         names = {0: "Fallen", 1: "Standing"}
-        seq = [[0], [0], [0], [0], [1], [0], [0]]
+        seq = [[0], [0], [0], [0], [1], [0], [0], [1], [0], [0]]
         webcam, _ = _setup_webcam_env(monkeypatch, names, seq)
         sent = []
         monkeypatch.setattr(webcam.DetectorServer, "broadcast", lambda self, name, **kw: sent.append(name) or f"id-{len(sent)}")
@@ -340,7 +340,20 @@ class TestYoloWebcam:
 
         webcam.main()
 
-        assert sent == ["fall", "clear", "fall"]
+        assert sent == ["fall", "clear"]  # later falls are ignored until re-armed
+
+    def test_r_key_rearms_the_alert(self, monkeypatch):
+        names = {0: "Fallen", 1: "Standing"}
+        seq = [[0], [0], [1], [0], [0], [1], [0], [0]]
+        # `r` pressed on the 6th frame (standing): only the fall after it alerts again
+        webcam, _ = _setup_webcam_env(monkeypatch, names, seq, wait_keys=[0, 0, 0, 0, 0, ord("r")])
+        started = []
+        monkeypatch.setattr(webcam.Escalator, "start", lambda self, incident: started.append(incident))
+        monkeypatch.setattr(sys, "argv", ["webcam.py", "--alert-frames", "2"])
+
+        webcam.main()
+
+        assert len(started) == 2
 
     def test_escalator_sends_phone_alert_only_without_response(self, monkeypatch):
         webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
@@ -349,20 +362,61 @@ class TestYoloWebcam:
         esc = webcam.Escalator("http://ntfy/opora-falls", 0.05, "ULSIT Student has fallen in Hackathon Room", "http://pc:8080")
 
         esc.start("a")          # nobody responds
-        esc.start("b")
-        assert esc.ack("b") is True    # responded in time
-        assert esc.ack("b") is False   # second ack is harmless
         time.sleep(0.3)
 
         assert sent == [("http://ntfy/opora-falls", "Fall - no response",
                          "ULSIT Student has fallen in Hackathon Room. No response in the UI for 0.05 s.", "http://pc:8080")]
         assert esc.ack("a") is False   # too late: already sent
 
+    def test_escalator_response_cancels_phone_alert(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        sent = []
+        monkeypatch.setattr(webcam, "send_ntfy", lambda *a, **k: sent.append(a))
+        esc = webcam.Escalator("http://ntfy/t", 0.05, "x")
+
+        esc.start("a")
+        assert esc.ack("a") is True    # responded in time
+        assert esc.ack("a") is False   # second ack is harmless
+        time.sleep(0.3)
+        assert sent == []
+
+    def test_escalator_repeated_falls_share_one_phone_alert(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        sent = []
+        monkeypatch.setattr(webcam, "send_ntfy", lambda *a, **k: sent.append(a))
+        esc = webcam.Escalator("http://ntfy/t", 0.2, "x")
+
+        esc.start("a")          # detection flickers: fall, clear, fall, fall
+        time.sleep(0.1)
+        esc.start("b")
+        esc.start("c")
+        time.sleep(0.15)        # 0.25 s after "a": its countdown has fired, not one per fall
+        assert len(sent) == 1
+        time.sleep(0.3)
+        assert len(sent) == 1
+
+    def test_escalator_responding_to_any_shared_fall_cancels(self, monkeypatch):
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        sent = []
+        monkeypatch.setattr(webcam, "send_ntfy", lambda *a, **k: sent.append(a))
+        esc = webcam.Escalator("http://ntfy/t", 0.05, "x")
+
+        esc.start("a")
+        esc.start("b")
+        assert esc.ack("b") is True
+        assert esc.ack("a") is False   # same countdown, already cancelled
+        time.sleep(0.3)
+        assert sent == []
+
+        esc.start("c")          # a new fall afterwards gets its own countdown
+        time.sleep(0.3)
+        assert len(sent) == 1
+
     def test_escalator_disabled_without_ntfy_url(self, monkeypatch):
         webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
         esc = webcam.Escalator(None, 0.01, "x")
         esc.start("a")
-        assert esc.timers == {}
+        assert esc.timer is None and esc.pending == set()
 
     def test_post_ack_reaches_escalator(self, monkeypatch):
         import http.client
@@ -380,7 +434,30 @@ class TestYoloWebcam:
         finally:
             server.server.shutdown()
 
-    def test_main_starts_escalation_for_each_fall(self, monkeypatch):
+    def test_post_reset_reaches_handler(self, monkeypatch):
+        import http.client
+        import json as _json
+
+        webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
+        resets = []
+        armed = [False]
+        server = webcam.DetectorServer(0, on_reset=lambda: resets.append(1) or armed.__setitem__(0, True),
+                                       is_armed=lambda: armed[0])
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=5)
+            conn.request("GET", "/status")
+            assert _json.loads(conn.getresponse().read()) == {"armed": False}
+            conn.request("POST", "/reset")
+            resp = conn.getresponse()
+            resp.read()
+            assert resp.status == 204
+            assert resets == [1]
+            conn.request("GET", "/status")
+            assert _json.loads(conn.getresponse().read()) == {"armed": True}
+        finally:
+            server.server.shutdown()
+
+    def test_main_starts_escalation_for_first_fall_only(self, monkeypatch):
         names = {0: "Fallen", 1: "Standing"}
         webcam, _ = _setup_webcam_env(monkeypatch, names, [[0], [0], [1], [0], [0]])
         started = []
@@ -391,7 +468,7 @@ class TestYoloWebcam:
 
         webcam.main()
 
-        assert started == ["fall-id", "fall-id"]  # one per incident, not for `clear`
+        assert started == ["fall-id"]  # only the first fall, not for `clear` or later falls
 
     def test_unopenable_camera_exits(self, monkeypatch):
         webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [], opened=False)

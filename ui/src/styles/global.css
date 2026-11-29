@@ -73,6 +73,12 @@ a { color: inherit; }
 }
 .topbar .title { font-weight: 700; }
 .topbar .sub { font-size: 12px; color: var(--muted); }
+.camera-reset {
+  display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 12px;
+  border-radius: 10px; background: var(--medium-bg); border: 1.5px solid var(--medium); font-size: 14px;
+}
+.camera-reset .btn { white-space: nowrap; }
+.camera-reset-error { color: var(--high); font-weight: 700; }
 .clock { text-align: center; }
 .clock .time { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .badge-open { display: flex; flex-direction: column; align-items: center; text-decoration: none; }

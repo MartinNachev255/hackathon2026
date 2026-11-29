@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { demoNow } from '../lib/time';
-import { DETECTOR_FALL_TITLE, DETECTOR_LOCATION_ID, ackDetectorIncident, subscribeToDetector } from './detector';
+import { DETECTOR_FALL_TITLE, DETECTOR_LOCATION_ID, ackDetectorIncident, resetDetector, subscribeToDetector } from './detector';
 import * as mock from './mock';
 import { HISTORY_LEN, SAMPLE_MS, nextSample, seedHistory } from './simulator';
 import type { Alert, Outcome, Resident, VitalsSample } from './types';
@@ -19,6 +19,8 @@ export interface State {
   chime: boolean;
   announcement: string;
   nextAlertNo: number;
+  /** Will the camera send its next fall? false once its one-time alert is used; null = unknown/offline. */
+  detectorArmed: boolean | null;
 }
 
 export type Action =
@@ -28,6 +30,7 @@ export type Action =
   | { type: 'cameraFall'; locationId: string; title?: string }
   /** The real camera (YOLO fall detector) confirmed a fall. */
   | { type: 'detectorFall'; incident?: string }
+  | { type: 'detectorArmed'; armed: boolean }
   | { type: 'bandImpact'; residentId: string }
   | { type: 'combinedFall'; residentId: string }
   | { type: 'togglePrivacy' }
@@ -48,6 +51,7 @@ export function init(): State {
     chime: true,
     announcement: '',
     nextAlertNo: 415,
+    detectorArmed: null,
   };
 }
 
@@ -163,6 +167,9 @@ export function reducer(s: State, action: Action): State {
       const [created, ...rest] = next.alerts;
       return { ...next, alerts: [{ ...created, detectorIncidents: incidents }, ...rest] };
     }
+
+    case 'detectorArmed':
+      return s.detectorArmed === action.armed ? s : { ...s, detectorArmed: action.armed };
 
     case 'bandImpact': {
       const r = s.residents[action.residentId];
@@ -310,6 +317,8 @@ interface Store extends State {
   combinedFall: (residentId: string) => void;
   togglePrivacy: () => void;
   toggleChime: () => void;
+  /** Re-arm the camera's one-time fall alert. Resolves to whether it worked. */
+  resetDetector: () => Promise<boolean>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -323,7 +332,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Fall signals from the camera container.
-  useEffect(() => subscribeToDetector((incident) => dispatch({ type: 'detectorFall', incident })), []);
+  useEffect(
+    () =>
+      subscribeToDetector(
+        (incident) => dispatch({ type: 'detectorFall', incident }),
+        (armed) => dispatch({ type: 'detectorArmed', armed }),
+      ),
+    [],
+  );
 
   // Once a detector alert is answered ("Отивам" or closed), tell the detector, which then skips
   // the phone alert it sends after 20 s without a response.
@@ -349,6 +365,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       combinedFall: (residentId) => dispatch({ type: 'combinedFall', residentId }),
       togglePrivacy: () => dispatch({ type: 'togglePrivacy' }),
       toggleChime: () => dispatch({ type: 'toggleChime' }),
+      resetDetector: async () => {
+        const ok = await resetDetector();
+        if (ok) dispatch({ type: 'detectorArmed', armed: true });
+        return ok;
+      },
     }),
     [state],
   );

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeEventSource } from '../test/fakeEventSource';
-import { DETECTOR_EVENTS_URL, RETRY_MS, ackDetectorIncident, subscribeToDetector } from './detector';
+import { DETECTOR_EVENTS_URL, RETRY_MS, ackDetectorIncident, resetDetector, subscribeToDetector } from './detector';
 
 describe('detector link', () => {
   afterEach(() => {
@@ -64,6 +64,45 @@ describe('detector link', () => {
       body: '{"incident":"1795-1"}',
     });
     await Promise.resolve(); // rejection handled, no unhandled error
+  });
+
+  it('tracks whether the one-time alert is armed: status on connect, false after a fall, true after reset', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ armed: false }) });
+    vi.stubGlobal('fetch', fetchMock);
+    const onArmed = vi.fn();
+    const stop = subscribeToDetector(() => {}, onArmed);
+    const [es] = FakeEventSource.instances;
+
+    es.emit('open');
+    await vi.waitFor(() => expect(onArmed).toHaveBeenCalledWith(false));
+    expect(fetchMock).toHaveBeenCalledWith('/detector/status', { cache: 'no-store' });
+
+    es.emit('armed', { type: 'armed' });
+    es.emit('fall', { type: 'fall', id: '1795-3' });
+    expect(onArmed.mock.calls).toEqual([[false], [true], [false]]);
+    stop();
+  });
+
+  it('ignores the status when the detector cannot be reached', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
+    const onArmed = vi.fn();
+    const stop = subscribeToDetector(() => {}, onArmed);
+    FakeEventSource.instances[0].emit('open');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onArmed).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('resetDetector POSTs /reset and reports whether it worked', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: false })
+      .mockRejectedValueOnce(new Error('down'));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await resetDetector()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith('/detector/reset', { method: 'POST' });
+    expect(await resetDetector()).toBe(false);
+    expect(await resetDetector()).toBe(false);
   });
 
   it('is a no-op where EventSource does not exist', () => {

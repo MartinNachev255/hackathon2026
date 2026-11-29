@@ -157,6 +157,34 @@ describe('Opora station UI integration tests', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2); // closing later doesn't report again
   });
 
+  it('after its one alert the camera is spent: the top bar offers a reset until it is re-armed', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderAt('/');
+    expect(screen.queryByRole('button', { name: 'Нулирай камерата' })).toBeNull();
+
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-1' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Скрий' }));
+    expect(screen.getByText(/Камерата вече изпрати тревога/)).toBeInTheDocument();
+
+    // Detector refuses: the button stays and says so
+    await user.click(screen.getByRole('button', { name: 'Нулирай камерата' }));
+    expect(fetchMock).toHaveBeenCalledWith('/detector/reset', { method: 'POST' });
+    expect(screen.getByText(/Неуспешно/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Нулирай камерата' }));
+    expect(screen.queryByRole('button', { name: 'Нулирай камерата' })).toBeNull();
+
+    // Another UI reset it while this one shows it spent: the `armed` event hides it here too
+    act(() => FakeEventSource.instances[0].emit('fall', { type: 'fall', id: 'boot-2' }));
+    expect(screen.getByRole('button', { name: 'Нулирай камерата' })).toBeInTheDocument();
+    act(() => FakeEventSource.instances[0].emit('armed', { type: 'armed' }));
+    expect(screen.queryByRole('button', { name: 'Нулирай камерата' })).toBeNull();
+  });
+
   it('renders root App cleanly on / with no open alerts', () => {
     window.history.pushState({}, '', '/');
     render(<App />);

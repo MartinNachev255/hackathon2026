@@ -6,6 +6,8 @@
 
 export const DETECTOR_URL: string = import.meta.env.VITE_DETECTOR_URL ?? '/detector';
 export const DETECTOR_EVENTS_URL = `${DETECTOR_URL}/events`;
+export const DETECTOR_STATUS_URL = `${DETECTOR_URL}/status`;
+export const DETECTOR_RESET_URL = `${DETECTOR_URL}/reset`;
 
 /** The room the detector's camera watches, and the alert it raises there. */
 export const DETECTOR_LOCATION_ID = 'hackathon';
@@ -17,8 +19,16 @@ export const RETRY_MS = 3000;
  * Calls `onFall` (with the detector's incident id) for every fall the detector reports, reconnecting
  * for as long as the subscription lives. Returns an unsubscribe function. A no-op where EventSource
  * does not exist (e.g. tests).
+ *
+ * The detector sends only one fall alert, then ignores falls until it is re-armed (`resetDetector`).
+ * `onArmed` follows that: false after a fall, true after a reset, and the detector's current state
+ * on every (re)connect.
  */
-export function subscribeToDetector(onFall: (incident?: string) => void, url = DETECTOR_EVENTS_URL): () => void {
+export function subscribeToDetector(
+  onFall: (incident?: string) => void,
+  onArmed: (armed: boolean) => void = () => {},
+  url = DETECTOR_EVENTS_URL,
+): () => void {
   if (typeof EventSource === 'undefined') return () => {};
   let es: EventSource | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -26,7 +36,16 @@ export function subscribeToDetector(onFall: (incident?: string) => void, url = D
 
   const connect = () => {
     es = new EventSource(url);
-    es.addEventListener('fall', (e) => onFall(incidentOf(e as MessageEvent)));
+    es.addEventListener('open', () => {
+      fetchArmed().then((armed) => {
+        if (armed !== undefined && !stopped) onArmed(armed);
+      });
+    });
+    es.addEventListener('fall', (e) => {
+      onFall(incidentOf(e as MessageEvent));
+      onArmed(false);
+    });
+    es.addEventListener('armed', () => onArmed(true));
     es.onerror = () => {
       // The browser retries dropped connections by itself, but gives up for good on an HTTP
       // error (e.g. 502 while the detector container is down), so retry those here.
@@ -65,4 +84,27 @@ export function ackDetectorIncident(incident: string): void {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ incident }),
   }).catch(() => {});
+}
+
+/** Whether the detector will send the next fall; undefined if it can't be reached. */
+async function fetchArmed(): Promise<boolean | undefined> {
+  if (typeof fetch === 'undefined') return undefined;
+  try {
+    const res = await fetch(DETECTOR_STATUS_URL, { cache: 'no-store' });
+    if (!res.ok) return undefined;
+    const { armed } = await res.json();
+    return typeof armed === 'boolean' ? armed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Re-arm the detector's one-time fall alert. Resolves to whether the detector confirmed it. */
+export async function resetDetector(): Promise<boolean> {
+  if (typeof fetch === 'undefined') return false;
+  try {
+    return (await fetch(DETECTOR_RESET_URL, { method: 'POST' })).ok;
+  } catch {
+    return false;
+  }
 }
