@@ -203,19 +203,20 @@ describe('store reducer & state invariants', () => {
     expect(reducer(s0, { type: 'combinedFall', residentId: inBath.id })).toBe(s0);
   });
 
-  it('detectorFall opens one MEDIUM camera alert in the Стая за хакатона per incident', () => {
+  it('detectorFall opens one HIGH camera alert in the Стая за хакатона per incident', () => {
     const s0 = init();
     const s1 = reducer(s0, { type: 'detectorFall' });
     const a = s1.alerts[0];
     expect(a).toMatchObject({
-      level: 'medium',
+      level: 'high',
       title: 'Студент на Унибит се нуждае от помощ',
       locationId: 'hackathon',
       sources: ['camera'],
       state: 'open',
     });
     expect(a.residentId).toBeUndefined(); // a camera cannot say who it is
-    expect(s1.announcement).toBe('Нова тревога, средно ниво: Студент на Унибит се нуждае от помощ.');
+    expect(s1.announcement).toBe('Нова тревога, високо ниво: Студент на Унибит се нуждае от помощ.');
+    expect(a.timeline.at(-1)).toMatchObject({ text: 'Ниво:', emphasis: 'ВИСОКО' });
 
     // A repeated signal while the alert is still open does not stack up alerts
     expect(reducer(s1, { type: 'detectorFall' })).toBe(s1);

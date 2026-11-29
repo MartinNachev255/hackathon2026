@@ -3,7 +3,7 @@ import { demoNow } from '../lib/time';
 import { DETECTOR_FALL_TITLE, DETECTOR_LOCATION_ID, ackDetectorIncident, resetDetector, subscribeToDetector } from './detector';
 import * as mock from './mock';
 import { HISTORY_LEN, SAMPLE_MS, nextSample, seedHistory } from './simulator';
-import type { Alert, Outcome, Resident, VitalsSample } from './types';
+import type { Alert, Level, Outcome, Resident, VitalsSample } from './types';
 
 /**
  * In-browser stand-in for the backend. Holds residents, simulated vitals and alerts, and exposes
@@ -27,7 +27,7 @@ export type Action =
   | { type: 'tick'; now: number }
   | { type: 'ack'; id: string }
   | { type: 'resolve'; id: string; outcome: Outcome }
-  | { type: 'cameraFall'; locationId: string; title?: string }
+  | { type: 'cameraFall'; locationId: string; title?: string; level?: Extract<Level, 'medium' | 'high'> }
   /** The real camera (YOLO fall detector) confirmed a fall. */
   | { type: 'detectorFall'; incident?: string }
   | { type: 'detectorArmed'; armed: boolean }
@@ -122,9 +122,11 @@ export function reducer(s: State, action: Action): State {
       const existing = openAlertAt(s, action.locationId);
       if (existing) return s;
       const loc = mock.locations.find((l) => l.id === action.locationId)!;
+      const level = action.level ?? 'medium';
+      const word = level === 'high' ? { pill: 'ВИСОКО', said: 'високо' } : { pill: 'СРЕДНО', said: 'средно' };
       const alert: Alert = {
         id: `A-0${s.nextAlertNo}`,
-        level: 'medium',
+        level,
         title: action.title ?? 'Човек на пода',
         details: ['Камера: човек на пода.', 'Камерата не разпознава кой е – проверете на място.'],
         locationId: loc.id,
@@ -136,7 +138,7 @@ export function reducer(s: State, action: Action): State {
         timeline: [
           { t: s.now - 10_000, text: 'Камера: подозрение за падане' },
           { t: s.now, text: 'Камера: човек на пода' },
-          { t: s.now, text: 'Ниво:', emphasis: 'СРЕДНО' },
+          { t: s.now, text: 'Ниво:', emphasis: word.pill },
         ],
       };
       return {
@@ -144,8 +146,8 @@ export function reducer(s: State, action: Action): State {
         alerts: [alert, ...s.alerts],
         nextAlertNo: s.nextAlertNo + 1,
         announcement: action.title
-          ? `Нова тревога, средно ниво: ${action.title}.`
-          : `Нова тревога, средно ниво: човек на пода, ${loc.name}.`,
+          ? `Нова тревога, ${word.said} ниво: ${action.title}.`
+          : `Нова тревога, ${word.said} ниво: човек на пода, ${loc.name}.`,
       };
     }
 
@@ -163,7 +165,7 @@ export function reducer(s: State, action: Action): State {
           })),
         };
       }
-      const next = reducer(s, { type: 'cameraFall', locationId: DETECTOR_LOCATION_ID, title: DETECTOR_FALL_TITLE });
+      const next = reducer(s, { type: 'cameraFall', locationId: DETECTOR_LOCATION_ID, title: DETECTOR_FALL_TITLE, level: 'high' });
       const [created, ...rest] = next.alerts;
       return { ...next, alerts: [{ ...created, detectorIncidents: incidents }, ...rest] };
     }

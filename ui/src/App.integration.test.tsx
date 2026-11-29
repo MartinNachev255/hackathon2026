@@ -59,7 +59,12 @@ const alarm = () => screen.queryByRole('alertdialog');
 
 /** Minimal Web Audio stand-in that records the siren's oscillators. */
 function mockAudioContext() {
-  const oscillators: { type: string; start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }[] = [];
+  const oscillators: {
+    type: string;
+    frequency: { value: number };
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  }[] = [];
   const resume = vi.fn().mockResolvedValue(undefined);
   const param = () => ({
     value: 0,
@@ -93,7 +98,7 @@ describe('Opora station UI integration tests', () => {
     vi.restoreAllMocks();
   });
 
-  it('a fall from the camera detector raises a MEDIUM alert in the Стая за хакатона', async () => {
+  it('a fall from the camera detector raises a HIGH alert in the Стая за хакатона', async () => {
     vi.stubGlobal('EventSource', FakeEventSource);
     const user = userEvent.setup();
     renderAt('/');
@@ -104,7 +109,7 @@ describe('Opora station UI integration tests', () => {
     act(() => es.emit('fall'));
 
     const dialog = screen.getByRole('alertdialog', { name: 'Студент на Унибит се нуждае от помощ' });
-    expect(dialog).toHaveClass('medium');
+    expect(dialog).toHaveClass('high');
     expect(badge(1)).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Студент на Унибит се нуждае от помощ');
     await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
@@ -221,7 +226,7 @@ describe('Opora station UI integration tests', () => {
     expect(within(table).getAllByRole('row')).toHaveLength(9); // 1 header + 8 assigned to S1
   });
 
-  it('MEDIUM alarm: amber popup with a soft siren that "Скрий" silences', async () => {
+  it('MEDIUM alarm: amber popup with a three-beep alarm that "Скрий" silences', async () => {
     const audio = mockAudioContext();
     const user = userEvent.setup();
     renderAt('/settings');
@@ -235,19 +240,20 @@ describe('Opora station UI integration tests', () => {
     expect(within(dialog).getByRole('list', { name: 'Само камера – обитателят не е идентифициран' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Отивам' })).toHaveFocus();
 
-    // The first click unlocked audio; the popup then started one siren (tone + sweep).
+    // The first click unlocked audio; the popup then played a burst of three beeps.
     expect(audio.ctor).toHaveBeenCalledTimes(1);
     expect(audio.resume).toHaveBeenCalled();
-    expect(audio.oscillators.map((o) => o.type)).toEqual(['triangle', 'sine']);
+    expect(audio.oscillators.map((o) => [o.type, o.frequency.value])).toEqual([['triangle', 784], ['triangle', 784], ['triangle', 784]]);
     expect(audio.oscillators.every((o) => o.start.mock.calls.length === 1)).toBe(true);
 
     await user.click(within(dialog).getByRole('button', { name: 'Скрий' }));
     expect(alarm()).not.toBeInTheDocument();
-    expect(audio.oscillators.every((o) => o.stop.mock.calls.length === 1)).toBe(true);
+    const lastStop = (o: (typeof audio.oscillators)[number]) => o.stop.mock.calls.at(-1)![0] as number;
+    expect(audio.oscillators.every((o) => lastStop(o) <= 0.2)).toBe(true); // cut short right away
     expect(badge(1)).toBeInTheDocument(); // hiding the popup does not acknowledge the alert
   });
 
-  it('HIGH alarm takes over from MEDIUM with a harsher siren', async () => {
+  it('HIGH alarm takes over from MEDIUM with faster, higher beeps', async () => {
     const audio = mockAudioContext();
     const user = userEvent.setup();
     renderAt('/settings');
@@ -263,10 +269,12 @@ describe('Opora station UI integration tests', () => {
     expect(within(dialog).queryByText(/Само един сензор/)).not.toBeInTheDocument();
     expect(within(dialog).getByText('+1 още тревоги')).toBeInTheDocument();
 
-    // Medium siren stopped, a fresh sawtooth siren started.
-    expect(audio.oscillators.map((o) => o.type)).toEqual(['triangle', 'sine', 'sawtooth', 'sine']);
-    expect(audio.oscillators.slice(0, 2).every((o) => o.stop.mock.calls.length === 1)).toBe(true);
-    expect(audio.oscillators.slice(2).every((o) => o.stop.mock.calls.length === 0)).toBe(true);
+    // Medium beeps cut short, the five-beep HIGH burst started and plays out.
+    const lastStop = (o: (typeof audio.oscillators)[number]) => o.stop.mock.calls.at(-1)![0] as number;
+    expect(audio.oscillators.map((o) => o.frequency.value)).toEqual([784, 784, 784, 988, 1175, 988, 1175, 988]);
+    expect(audio.oscillators.every((o) => o.type === 'triangle')).toBe(true);
+    expect(audio.oscillators.slice(0, 3).every((o) => lastStop(o) <= 0.2)).toBe(true);
+    expect(audio.oscillators.slice(3).map(lastStop)).toEqual([0.13, 0.27, 0.41, 0.69, 0.83].map((t) => expect.closeTo(t, 5)));
   });
 
   it('alarm still shows when Web Audio is unavailable, and the chime setting mutes it', async () => {
