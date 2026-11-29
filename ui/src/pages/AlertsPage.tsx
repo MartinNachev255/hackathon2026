@@ -35,8 +35,6 @@ export default function AlertsPage() {
       )}
 
       {tab !== 'open' || confirmed.length > 0 ? <ConfirmedList items={confirmed} /> : null}
-
-      <p className="slogan">Системата наблюдава, човек решава. Проверете обитателя.</p>
     </div>
   );
 }

@@ -11,7 +11,7 @@ export const DETECTOR_RESET_URL = `${DETECTOR_URL}/reset`;
 
 /** The room the detector's camera watches, and the alert it raises there. */
 export const DETECTOR_LOCATION_ID = 'hackathon';
-export const DETECTOR_FALL_TITLE = 'ULSIT Student has fallen in Hackathon Room';
+export const DETECTOR_FALL_TITLE = 'Студент на Унибит се нуждае от помощ';
 
 export const RETRY_MS = 3000;
 

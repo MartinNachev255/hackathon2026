@@ -29,14 +29,14 @@ function startupFalls(): Alert[] {
       state: 'open',
       timeline: [
         { t: now - 43_000, text: 'Гривна (R04): удар 3.1 g' },
-        { t: now - 42_000, text: 'Камера: обитател на пода' },
+        { t: now - 42_000, text: 'Камера: човек на пода' },
         { t: now - 40_000, text: 'Ниво:', emphasis: 'ВИСОКО' },
       ],
     },
     {
       id: 'A-0413',
       level: 'medium',
-      title: 'Удар без движение',
+      title: 'Рязко моментно внезапно движение',
       details: ['Удар, последван от неподвижност.', 'Само гривна – в банята няма камера.'],
       residentId: 'R06',
       locationId: 'bath',
@@ -53,7 +53,7 @@ function startupFalls(): Alert[] {
     {
       id: 'A-0414',
       level: 'medium',
-      title: 'Обитател на пода',
+      title: 'Човек на пода',
       details: ['Камера: човек на пода.', 'Камерата не разпознава кой е – проверете на място.'],
       locationId: 'r108',
       sources: ['camera'],
@@ -63,7 +63,7 @@ function startupFalls(): Alert[] {
       state: 'open',
       timeline: [
         { t: now - 20_000, text: 'Камера: подозрение за падане' },
-        { t: now - 12_000, text: 'Камера: обитател на пода' },
+        { t: now - 12_000, text: 'Камера: човек на пода' },
         { t: now - 10_000, text: 'Ниво:', emphasis: 'СРЕДНО' },
       ],
     },
@@ -90,7 +90,7 @@ export const locations: Location[] = [
   { id: 'hall', name: 'Обща зала', short: 'Обща зала', beacon: 'маяк Обща зала', hasCamera: true },
   { id: 'nurse', name: 'Сестринска стая', short: 'Сестринска', beacon: 'маяк Сестринска', hasCamera: false },
   // Watched by the real YOLO fall detector (see data/detector.ts).
-  { id: 'hackathon', name: 'Hackathon Room', short: 'Hackathon Room', hasCamera: true },
+  { id: 'hackathon', name: 'Стая за хакатона', short: 'Стая за хакатона', hasCamera: true },
 ];
 
 const normal = {
@@ -149,7 +149,7 @@ export const alerts: Alert[] = [
   // ── Resolved earlier tonight ────────────────────────────────────────────────
   resolved('A-0408', 'low', 'Станал от леглото', 'r109', 'R10', ['band'], '23:32', 'ok', 'S1'),
   // Camera only: the camera cannot tell who it is, so no resident is attached.
-  resolved('A-0407', 'medium', 'Обитател на пода', 'r105', undefined, ['camera'], '23:08', 'needed_help', 'S1'),
+  resolved('A-0407', 'medium', 'Човек на пода', 'r105', undefined, ['camera'], '23:08', 'needed_help', 'S1'),
   resolved('A-0406', 'low', 'Отклонение в показателите', 'r102', 'R02', ['band'], '22:41', 'ok', 'S1'),
   resolved('A-0405', 'low', 'Станал от леглото', 'r101', 'R01', ['band'], '22:17', 'false_alarm', 'S2'),
   resolved('A-0404', 'info', 'Гривната е свалена', 'r107', 'R08', ['band'], '22:05', 'ok', 'S1'),

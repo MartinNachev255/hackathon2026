@@ -104,7 +104,7 @@ setTimeout(()=>this.textContent='Reset alert',2000)">Reset alert</button></body>
 
 SSE_KEEPALIVE_S = 15
 SSE_HISTORY = 50
-DEFAULT_ALERT_TEXT = "ULSIT Student has fallen in Hackathon Room"
+DEFAULT_ALERT_TEXT = "Студент на Унибит се нуждае от помощ"
 
 
 def send_ntfy(url, title, message, click=None):
@@ -158,7 +158,7 @@ class Escalator:
             if self.timer is None or self.round != round_:
                 return  # acknowledged just in time
             incidents, self.timer, self.pending = self.pending, None, set()
-        text = f"{self.message}. No response in the UI for {self.after_s:g} s."
+        text = f"{self.message}. Няма отговор в интерфейса от {self.after_s:g} s."
         try:
             send_ntfy(self.ntfy_url, "Fall - no response", text, self.click_url)
             print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} No response in {self.after_s:g} s, phone alert sent "

@@ -359,13 +359,13 @@ class TestYoloWebcam:
         webcam, _ = _setup_webcam_env(monkeypatch, {0: "Fallen"}, [])
         sent = []
         monkeypatch.setattr(webcam, "send_ntfy", lambda url, title, msg, click=None: sent.append((url, title, msg, click)))
-        esc = webcam.Escalator("http://ntfy/opora-falls", 0.05, "ULSIT Student has fallen in Hackathon Room", "http://pc:8080")
+        esc = webcam.Escalator("http://ntfy/opora-falls", 0.05, "Студент на Унибит се нуждае от помощ", "http://pc:8080")
 
         esc.start("a")          # nobody responds
         time.sleep(0.3)
 
         assert sent == [("http://ntfy/opora-falls", "Fall - no response",
-                         "ULSIT Student has fallen in Hackathon Room. No response in the UI for 0.05 s.", "http://pc:8080")]
+                         "Студент на Унибит се нуждае от помощ. Няма отговор в интерфейса от 0.05 s.", "http://pc:8080")]
         assert esc.ack("a") is False   # too late: already sent
 
     def test_escalator_response_cancels_phone_alert(self, monkeypatch):

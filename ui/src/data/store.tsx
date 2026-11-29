@@ -125,7 +125,7 @@ export function reducer(s: State, action: Action): State {
       const alert: Alert = {
         id: `A-0${s.nextAlertNo}`,
         level: 'medium',
-        title: action.title ?? 'Обитател на пода',
+        title: action.title ?? 'Човек на пода',
         details: ['Камера: човек на пода.', 'Камерата не разпознава кой е – проверете на място.'],
         locationId: loc.id,
         sources: ['camera'],
@@ -135,7 +135,7 @@ export function reducer(s: State, action: Action): State {
         state: 'open',
         timeline: [
           { t: s.now - 10_000, text: 'Камера: подозрение за падане' },
-          { t: s.now, text: 'Камера: обитател на пода' },
+          { t: s.now, text: 'Камера: човек на пода' },
           { t: s.now, text: 'Ниво:', emphasis: 'СРЕДНО' },
         ],
       };
@@ -145,7 +145,7 @@ export function reducer(s: State, action: Action): State {
         nextAlertNo: s.nextAlertNo + 1,
         announcement: action.title
           ? `Нова тревога, средно ниво: ${action.title}.`
-          : `Нова тревога, средно ниво: обитател на пода, ${loc.name}.`,
+          : `Нова тревога, средно ниво: човек на пода, ${loc.name}.`,
       };
     }
 
@@ -206,7 +206,7 @@ export function reducer(s: State, action: Action): State {
       const alert: Alert = {
         id: `A-0${s.nextAlertNo}`,
         level: 'medium',
-        title: 'Удар без движение',
+        title: 'Рязко моментно внезапно движение',
         details: ['Удар, последван от неподвижност.', loc.hasCamera ? 'Камерата не вижда човек на пода.' : 'Само гривна – няма камера.'],
         residentId: r.id,
         locationId: r.locationId,
@@ -225,7 +225,7 @@ export function reducer(s: State, action: Action): State {
         residents,
         alerts: [alert, ...s.alerts],
         nextAlertNo: s.nextAlertNo + 1,
-        announcement: `Нова тревога, средно ниво: удар без движение, ${loc.name}.`,
+        announcement: `Нова тревога, средно ниво: рязко моментно внезапно движение, ${loc.name}.`,
       };
     }
 
@@ -276,7 +276,7 @@ export function reducer(s: State, action: Action): State {
         stillSince: s.now,
         state: 'open',
         timeline: [
-          { t: s.now, text: 'Камера: обитател на пода' },
+          { t: s.now, text: 'Камера: човек на пода' },
           { t: s.now, text: `Гривна (${r.id}): удар 3.0 g` },
           { t: s.now, text: 'Ниво:', emphasis: 'ВИСОКО' },
         ],

@@ -95,7 +95,7 @@ describe('store reducer & state invariants', () => {
     expect(created.sources).toEqual(['camera']);
     expect(created.locationId).toBe('r101');
     expect(s1.nextAlertNo).toBe(416);
-    expect(s1.announcement).toBe('Нова тревога, средно ниво: обитател на пода, Стая 101.');
+    expect(s1.announcement).toBe('Нова тревога, средно ниво: човек на пода, Стая 101.');
 
     // Duplicate cameraFall in same room must be ignored
     const s2 = reducer(s1, { type: 'cameraFall', locationId: 'r101' });
@@ -203,19 +203,19 @@ describe('store reducer & state invariants', () => {
     expect(reducer(s0, { type: 'combinedFall', residentId: inBath.id })).toBe(s0);
   });
 
-  it('detectorFall opens one MEDIUM camera alert in the Hackathon Room per incident', () => {
+  it('detectorFall opens one MEDIUM camera alert in the Стая за хакатона per incident', () => {
     const s0 = init();
     const s1 = reducer(s0, { type: 'detectorFall' });
     const a = s1.alerts[0];
     expect(a).toMatchObject({
       level: 'medium',
-      title: 'ULSIT Student has fallen in Hackathon Room',
+      title: 'Студент на Унибит се нуждае от помощ',
       locationId: 'hackathon',
       sources: ['camera'],
       state: 'open',
     });
     expect(a.residentId).toBeUndefined(); // a camera cannot say who it is
-    expect(s1.announcement).toBe('Нова тревога, средно ниво: ULSIT Student has fallen in Hackathon Room.');
+    expect(s1.announcement).toBe('Нова тревога, средно ниво: Студент на Унибит се нуждае от помощ.');
 
     // A repeated signal while the alert is still open does not stack up alerts
     expect(reducer(s1, { type: 'detectorFall' })).toBe(s1);

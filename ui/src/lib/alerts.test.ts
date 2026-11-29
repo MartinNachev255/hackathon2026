@@ -31,7 +31,7 @@ const makeResident = (overrides: Partial<Resident> = {}): Resident => ({
 const makeAlert = (overrides: Partial<Alert> = {}): Alert => ({
   id: 'A-1',
   level: 'medium',
-  title: 'Удар без движение',
+  title: 'Рязко моментно внезапно движение',
   details: [],
   locationId: 'r104',
   sources: ['band'],
